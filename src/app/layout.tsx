@@ -10,7 +10,9 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#15803d",
+  // Matches --color-brand-700: the PWA status bar reads as one surface with the
+  // app header instead of a strip of a different green.
+  themeColor: "#146c39",
   width: "device-width",
   initialScale: 1,
   // Zoom stays enabled: pinch-to-zoom is a genuine accessibility aid for older
@@ -22,7 +24,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja">
-      <body className="min-h-dvh antialiased">{children}</body>
+      {/* Colours and the Japanese type defaults live in globals.css; these are
+          only the two things that must be on the element itself. */}
+      <body className="min-h-dvh bg-canvas font-sans text-ink antialiased">{children}</body>
     </html>
   );
 }

@@ -1,7 +1,12 @@
 @import "tailwindcss";
 
 /* ---------------------------------------------------------------------------
-   FY agri design tokens.
+   FY agri design system.
+
+   One system, two densities. The admin console is read at a desk on a wide
+   screen and wants information density; the field app is read at arm's length,
+   in a greenhouse, in sunlight, by someone wearing gloves. Both are served from
+   the same tokens so a colour or a radius never drifts between them.
 
    The field UI is tuned for conditions the office never sees: direct sunlight
    on a cheap phone screen, gloved or wet hands, workers in their 60s+, and
@@ -10,46 +15,202 @@
      - Minimum touch target 64px; primary actions 96px+.
      - Deep, saturated colours only — pastels vanish in sunlight.
      - Numbers big enough to confirm at arm's length without focusing.
+
+   There is deliberately NO dark mode. The console runs in a farm office and the
+   field app runs in daylight; a second theme would double the surface area we
+   have to keep legible in sunlight and would buy no user anything.
 --------------------------------------------------------------------------- */
 
 @theme {
-  --color-brand-50: #f0fdf4;
-  --color-brand-100: #dcfce7;
-  --color-brand-200: #bbf7d0;
-  --color-brand-300: #86efac;
-  --color-brand-400: #4ade80;
-  --color-brand-500: #22c55e;
-  --color-brand-600: #16a34a;
-  --color-brand-700: #15803d;
-  --color-brand-800: #166534;
-  --color-brand-900: #14532d;
+  /* -- Brand: deep agricultural green -------------------------------------
+     Shifted deeper than stock green. Every step from 600 down clears 4.5:1
+     against white, so a filled button is legible with the sun on the screen
+     (the old 500-weight greens measured 3.3:1 and washed out outdoors). */
+  --color-brand-50: #eef8f1;
+  --color-brand-100: #d6efdd;
+  --color-brand-200: #aedfbd;
+  --color-brand-300: #79c795;
+  --color-brand-400: #43a86c;
+  --color-brand-500: #1a9550;
+  --color-brand-600: #177d47; /* 5.17:1 on white — primary fill */
+  --color-brand-700: #146c39; /* 6.49:1 — pressed state, links on light ground */
+  --color-brand-800: #115a31;
+  --color-brand-900: #0d4527;
+  --color-brand-950: #072d19;
 
-  --color-earth-50: #faf8f5;
-  --color-earth-100: #f2ede5;
-  --color-earth-200: #e3d9c9;
-  --color-earth-600: #8a7355;
-  --color-earth-800: #4a3d2c;
+  /* -- Earth: the warm neutral ground --------------------------------------
+     Greys are cold and read as "broken screen" next to soil and plastic film.
+     The ground of this product is warm: paper, hemp, dry soil. */
+  --color-earth-50: #faf8f4;
+  --color-earth-100: #f3efe6;
+  --color-earth-200: #e4dbcb; /* the hairline: borders, dividers, table rules */
+  --color-earth-300: #d0c3aa;
+  --color-earth-400: #b09a78;
+  --color-earth-500: #927b56;
+  --color-earth-600: #7a6446; /* 5.62:1 on white — the calm "offline" fill */
+  --color-earth-700: #5f4e37;
+  --color-earth-800: #453929;
+  --color-earth-900: #2f271c;
+  --color-earth-950: #1b1610;
 
+  /* -- Berry: destructive / alert only -------------------------------------
+     Reserved. Ending work, deleting, and unresolved quality issues. Never used
+     for "offline" — see the sync badge note below. */
+  --color-berry-50: #fff1f4;
+  --color-berry-100: #ffe0e6;
+  --color-berry-200: #fdc4d0;
+  --color-berry-300: #f993aa;
+  --color-berry-400: #f05575;
   --color-berry-500: #e11d48;
-  --color-berry-600: #be123c;
+  --color-berry-600: #be123c; /* 6.29:1 on white */
   --color-berry-700: #9f1239;
+  --color-berry-800: #86102f;
+  --color-berry-900: #6b0c26;
 
-  --color-ink: #14211a;
-  --color-muted: #5b6b62;
-  --color-surface: #ffffff;
-  --color-canvas: #f5f7f4;
+  /* -- Amber: attention, not failure ---------------------------------------
+     Pending sync, stale data, "look at this eventually". Deepened from stock
+     amber so white text on a filled amber chip still clears 4.5:1. */
+  --color-amber-50: #fdf6e9;
+  --color-amber-100: #f9e8c2;
+  --color-amber-200: #f2d086;
+  --color-amber-300: #e6b143;
+  --color-amber-400: #cf9016;
+  --color-amber-500: #a86609; /* 4.60:1 on white — filled warning chip */
+  --color-amber-600: #8c530a;
+  --color-amber-700: #6f4109;
+  --color-amber-800: #563209;
+  --color-amber-900: #402508;
 
+  /* -- Semantic surface / text tokens -------------------------------------- */
+  --color-ink: #12201a; /* primary text, 16.8:1 on white */
+  --color-muted: #52625a; /* secondary text, 6.45:1 on white — still AA */
+  --color-faint: #8b968f; /* decorative only (icons, rules). Never body text. */
+  --color-surface: #ffffff; /* raised: cards, sheets, table bodies */
+  --color-canvas: #f5f4ef; /* flat: the page itself, warm off-white */
+  --color-line: #e4dbcb; /* hairline border */
+  --color-line-strong: #d0c3aa; /* border that must survive sunlight */
+
+  /* -- Typography ----------------------------------------------------------
+     Hiragino / Noto Sans JP first: the system UI font on Android in Japan
+     renders kanji at inconsistent weights, and bold Japanese is what carries
+     hierarchy here (there are no small-caps or italics to lean on). */
   --font-sans: "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic",
     system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Menlo", monospace;
 
+  /* Modular scale, ~1.2 at text sizes and ~1.25 at display sizes.
+     Base is 17px, not 16: Japanese glyphs carry more strokes per em than Latin
+     and need the extra pixel to stay resolvable at arm's length.
+     Line heights get generous (1.6–1.8) at body sizes and tighten as the type
+     grows, because long kana runs with no word spaces need the vertical room. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.6;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.7;
   --text-base: 1.0625rem;
-  --radius-field: 1rem;
+  --text-base--line-height: 1.75;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.7;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.55;
+  --text-2xl: 1.625rem;
+  --text-2xl--line-height: 1.4;
+  --text-2xl--letter-spacing: -0.01em;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 1.3;
+  --text-3xl--letter-spacing: -0.015em;
+  --text-4xl: 2.5rem;
+  --text-4xl--line-height: 1.2;
+  --text-4xl--letter-spacing: -0.02em;
+  --text-5xl: 3rem;
+  --text-5xl--line-height: 1.1;
+  --text-5xl--letter-spacing: -0.02em;
+  --text-6xl: 3.75rem;
+  --text-6xl--line-height: 1.05;
+  --text-6xl--letter-spacing: -0.025em;
+  --text-7xl: 4.5rem;
+  --text-7xl--line-height: 1;
+  --text-7xl--letter-spacing: -0.03em;
+
+  /* -- Rhythm --------------------------------------------------------------
+     The base unit stays 4px so existing screens keep their proportions, but
+     the SYSTEM is 8px: use even steps (2, 3 only for hairline insets, then
+     4 / 6 / 8 / 10 / 12) and the named tokens below for structural gaps. */
+  --spacing-gutter: 1rem; /* inside a card / list row: gap-gutter, p-gutter */
+  --spacing-block: 1.5rem; /* between sibling blocks inside a section */
+  --spacing-section: 2rem; /* between sections on a page */
+  --spacing-page: 2.5rem; /* page top/bottom breathing room */
+
+  /* -- Radii --------------------------------------------------------------- */
+  --radius-chip: 999px;
+  --radius-input: 0.75rem;
+  --radius-card: 1rem;
+  --radius-field: 1rem; /* field-app controls: buttons, keypad keys */
+  --radius-sheet: 1.5rem;
+
+  /* -- Elevation: exactly three levels -------------------------------------
+     flat (the canvas, no shadow) → raised (cards, sticky bars) → overlay
+     (sheets, modals, popovers). Anything that wants a fourth level is really
+     asking for a different layout. Shadows are warm-tinted, not black, so they
+     do not read as dirt on the screen. */
+  --shadow-raised: 0 1px 2px -1px rgb(45 34 18 / 0.1), 0 2px 6px -2px rgb(45 34 18 / 0.08);
+  --shadow-raised-hover: 0 2px 4px -2px rgb(45 34 18 / 0.12), 0 8px 20px -6px rgb(45 34 18 / 0.14);
+  --shadow-overlay: 0 -2px 8px -2px rgb(45 34 18 / 0.1), 0 -18px 44px -12px rgb(45 34 18 / 0.28);
+
+  /* -- Motion --------------------------------------------------------------
+     150ms for anything under a finger (hover, press, chip swap), 200ms for a
+     sheet travelling across the screen. Ease-out only: things arrive and settle,
+     nothing overshoots. A bouncy animation on a harvest total looks like the
+     number is still changing.
+
+     These are var() tokens, not utility namespaces — in markup use the matching
+     `duration-150` / `duration-200` with `ease-out`. */
+  --duration-fast: 150ms;
+  --duration-sheet: 200ms;
+  --ease-out-soft: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  --animate-skeleton: skeleton-pulse 1.6s ease-in-out infinite;
+  --animate-sheet-up: sheet-up 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  --animate-fade-in: fade-in 150ms ease-out;
+
+  @keyframes skeleton-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  @keyframes sheet-up {
+    from {
+      transform: translateY(6%);
+      opacity: 0.6;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    /* Keeps the console from shifting sideways when a long table adds a
+       scrollbar between navigations. */
+    scrollbar-gutter: stable;
   }
 
   body {
@@ -57,10 +218,41 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: var(--text-base);
-    line-height: 1.6;
+    line-height: 1.75;
+    /* `palt` tightens the built-in side bearings on Japanese punctuation and
+       kana, which otherwise leave ragged gaps mid-sentence. */
+    font-feature-settings: "palt" 1;
+    /* Japanese has no word spaces, so the browser may break a line anywhere;
+       `strict` keeps small kana and prolonged-sound marks off a line start. */
+    line-break: strict;
     /* Field workers scroll one-handed; rubber-banding into a pull-to-refresh
        mid-entry is a good way to lose a half-typed harvest number. */
     overscroll-behavior-y: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Japanese headings need NEGATIVE tracking. The default side bearings on
+     kanji are tuned for vertical text and make a horizontal heading look like
+     it is falling apart at large sizes. Body copy gets the opposite treatment
+     (generous leading, above) because dense kanji needs vertical air. */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    letter-spacing: -0.015em;
+    line-height: 1.35;
+    text-wrap: balance;
+    /* Break Japanese headings at phrase boundaries rather than between
+       arbitrary characters. See the note on .btn-field. */
+    word-break: auto-phrase;
+  }
+
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
   }
 
   /* Prevent iOS Safari from zooming on focus — anything under 16px triggers it,
@@ -71,15 +263,72 @@
   button {
     font-size: max(1rem, inherit);
     font-family: inherit;
+    letter-spacing: inherit;
   }
 
+  /* The worker app never opens the OS keyboard for numbers — every quantity,
+     PIN and employee code goes through the custom Keypad. These rules only
+     tidy up the console's rare desktop number inputs; they do not (and must
+     not) become a reason to put a native numeric input in front of a worker. */
+  input[type="number"] {
+    -moz-appearance: textfield;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  /* Every figure in this product is compared against another figure — a total
+     against yesterday's, a row against the row above. Proportional digits make
+     that comparison a reading exercise. */
+  table,
+  time,
+  output {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Keyboard users in the console must never lose the cursor. 2px ring plus a
+     2px offset so it reads on both white cards and the warm canvas. */
   :focus-visible {
-    outline: 3px solid var(--color-brand-600);
+    outline: 2px solid var(--color-brand-600);
     outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  ::selection {
+    background: var(--color-brand-200);
+    color: var(--color-brand-950);
+  }
+
+  /* Media never overflows a card on a narrow phone. */
+  img,
+  svg,
+  video,
+  canvas {
+    max-width: 100%;
+  }
+
+  /* Honour the OS setting. Nothing in this app conveys meaning through motion,
+     so everything is safe to reduce to an instant state change. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
 @layer components {
+  /* =========================================================================
+     FIELD CONTROLS — everything below is sized for a gloved thumb.
+     ====================================================================== */
+
   /* Primary field action — thumb-sized, unmissable.
      Tailwind v4's @apply only accepts real utilities, not other component
      classes, so the shared base is expressed as a selector list rather than
@@ -89,68 +338,302 @@
   .btn-danger,
   .btn-neutral {
     @apply flex w-full items-center justify-center gap-3 rounded-2xl px-6 text-2xl font-bold
-           shadow-sm transition active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100;
+           tabular-nums shadow-raised transition duration-150 ease-out
+           active:scale-[0.98] disabled:opacity-40 disabled:shadow-none disabled:active:scale-100;
+    /* 96px. Non-negotiable: this is the target for a wet glove on a phone held
+       at chest height, not a design preference. */
     min-height: 6rem;
+    text-wrap: balance;
+    /* Japanese has no spaces, so a browser will happily break mid-word and
+       render "QRを読み取っ / て作業を開始". `balance` only equalises line
+       LENGTH, which is what produced that split in the first place.
+       `auto-phrase` breaks at grammatical phrase boundaries instead. Chrome
+       119+ honours it; elsewhere it degrades to the previous behaviour. */
+    word-break: auto-phrase;
   }
 
   .btn-primary {
-    @apply bg-brand-600 text-white active:bg-brand-700;
+    @apply bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-700;
   }
 
   .btn-danger {
-    @apply bg-berry-600 text-white active:bg-berry-700;
+    @apply bg-berry-600 text-white hover:bg-berry-700 active:bg-berry-700;
   }
 
   .btn-neutral {
-    @apply border-2 border-earth-200 bg-white text-ink active:bg-earth-100;
+    @apply border-2 border-line-strong bg-white text-ink hover:bg-earth-50 active:bg-earth-100;
   }
 
-  /* Secondary action — still well above the 44px accessibility floor. */
+  /* Secondary action — still well above the 44px accessibility floor, and at
+     64px still hittable without looking at the screen. */
   .btn-sub {
-    @apply flex items-center justify-center gap-2 rounded-xl border-2 border-earth-200
-           bg-white px-4 text-lg font-semibold text-ink transition active:bg-earth-100;
+    @apply flex items-center justify-center gap-2 rounded-xl border-2 border-line-strong
+           bg-white px-4 text-lg font-semibold text-ink transition duration-150 ease-out
+           hover:bg-earth-50 active:scale-[0.99] active:bg-earth-100
+           disabled:opacity-40 disabled:active:scale-100;
     min-height: 4rem;
+    text-wrap: balance;
   }
 
-  .card {
-    @apply rounded-2xl border border-earth-200/70 bg-white p-4 shadow-sm;
-  }
-
-  .chip {
-    @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold;
-  }
-
-  /* Numeric keypad key — the only "typing" the worker app asks for. */
+  /* Numeric keypad key — the only "typing" the worker app asks for.
+     72px tall so the whole pad clears the thumb-reach arc without scrolling. */
   .keypad-key {
-    @apply flex items-center justify-center rounded-2xl border-2 border-earth-200 bg-white
-           text-3xl font-bold text-ink transition active:scale-95 active:bg-earth-100;
+    @apply flex items-center justify-center rounded-2xl border-2 border-line-strong bg-white
+           text-3xl font-bold tabular-nums text-ink transition duration-150 ease-out
+           hover:bg-earth-50 active:scale-95 active:bg-earth-100;
     min-height: 4.5rem;
+  }
+
+  /* The read-out above the keypad: what the worker just tapped, big enough to
+     verify from arm's length before committing. */
+  .keypad-display {
+    @apply flex items-center justify-center rounded-2xl border-2 border-line-strong bg-white
+           px-4 text-4xl font-black tabular-nums text-ink;
+    min-height: 5rem;
+    letter-spacing: 0.15em;
   }
 
   .label-field {
     @apply mb-2 block text-base font-bold text-muted;
   }
 
+  /* text-xl is 22px — comfortably over the 16px iOS zoom threshold (see the
+     base layer note). The focus ring is drawn here rather than left to the
+     global :focus-visible outline, because `outline-none` on this class would
+     otherwise suppress it: brand border + halo, always visible. */
   .input-field {
-    @apply w-full rounded-xl border-2 border-earth-200 bg-white px-4 py-4 text-xl
-           font-semibold text-ink outline-none focus:border-brand-600;
+    @apply w-full rounded-xl border-2 border-line-strong bg-white px-4 py-4 text-xl
+           font-semibold tabular-nums text-ink outline-none transition duration-150 ease-out
+           placeholder:font-normal placeholder:text-faint
+           focus:border-brand-600 focus:ring-4 focus:ring-brand-600/25;
   }
 
-  /* Admin console runs on desktops — denser than the field UI on purpose. */
+  .hint-field {
+    @apply mt-2 block text-sm text-muted;
+  }
+
+  .error-field {
+    @apply mt-2 flex items-start gap-2 text-sm font-bold text-berry-700;
+  }
+
+  /* =========================================================================
+     SURFACES — three elevation levels, no more.
+     ====================================================================== */
+
+  .card {
+    @apply rounded-2xl border border-line bg-white p-4 shadow-raised;
+  }
+
+  .surface-flat {
+    @apply border border-line bg-canvas;
+    box-shadow: none;
+  }
+
+  .surface-raised {
+    @apply border border-line bg-white shadow-raised;
+  }
+
+  .surface-overlay {
+    @apply border border-line bg-white shadow-overlay;
+  }
+
+  /* Bottom sheet chrome. Modals are always bottom-anchored: on a 6" phone held
+     one-handed the top third of the screen is out of thumb reach. */
+  .sheet-scrim {
+    @apply fixed inset-0 bg-earth-950/50;
+    animation: var(--animate-fade-in);
+  }
+
+  .sheet-panel {
+    @apply relative overflow-y-auto rounded-t-3xl bg-canvas p-4 shadow-overlay outline-none;
+    max-height: 92dvh;
+    animation: var(--animate-sheet-up);
+  }
+
+  .sheet-grabber {
+    @apply mx-auto mb-3 h-1.5 w-12 rounded-full bg-line-strong;
+  }
+
+  /* =========================================================================
+     CHIPS / BADGES
+     ====================================================================== */
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold leading-tight
+           whitespace-nowrap;
+  }
+
+  /* Tone helpers. Note what is NOT here: an "offline" tone in berry. Going
+     offline is the expected state inside a greenhouse — an alarming badge every
+     time signal drops teaches workers the app is broken, and they go back to
+     paper. Offline uses .chip-earth: calm, legible, unmistakably not an error. */
+  .chip-brand {
+    @apply bg-brand-600 text-white;
+  }
+  .chip-earth {
+    @apply bg-earth-600 text-white;
+  }
+  .chip-amber {
+    @apply bg-amber-500 text-white;
+  }
+  .chip-berry {
+    @apply bg-berry-600 text-white;
+  }
+  .chip-neutral {
+    @apply bg-earth-100 text-earth-800;
+  }
+  .chip-quiet {
+    @apply border border-line bg-white text-muted;
+  }
+
+  /* =========================================================================
+     ADMIN CONSOLE — denser than the field UI on purpose. Desk, mouse, 27".
+     ====================================================================== */
+
   .admin-card {
-    @apply rounded-xl border border-earth-200/70 bg-white shadow-sm;
+    @apply rounded-xl border border-line bg-white shadow-raised;
   }
 
+  /* Section header for a card: title left, one action right, hairline under. */
+  .section-header {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3;
+  }
+
+  .section-title {
+    @apply text-base font-black tracking-tight;
+  }
+
+  .section-sub {
+    @apply text-sm text-muted;
+  }
+
+  /* Scroll shell for a wide table: clips the corners, keeps the horizontal
+     scroll inside the card instead of on the page. */
+  .table-shell {
+    @apply overflow-x-auto overscroll-x-contain;
+  }
+
+  /* Optional shell for new tables — hairline rules and a row hover that is
+     visible but does not strobe when you drag down a 200-row list. */
+  .admin-table {
+    @apply w-full border-collapse text-sm;
+  }
+  .admin-table tbody tr {
+    @apply border-t border-line/70 transition-colors duration-150 ease-out;
+  }
+  .admin-table tbody tr:hover {
+    background: var(--color-earth-50);
+  }
+  .admin-table tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--color-canvas) 55%, transparent);
+  }
+  .admin-table tbody tr:nth-child(even):hover {
+    background: var(--color-earth-50);
+  }
+
+  /* Sticky header: past ~15 rows the manager loses which column is which, and
+     scrolling back up to check is the single most common console complaint.
+     The header carries its own background because a <thead> background does not
+     paint under a sticky <th>. */
   .admin-th {
-    @apply whitespace-nowrap px-3 py-2 text-left text-xs font-bold uppercase tracking-wide text-muted;
+    @apply sticky top-0 z-10 whitespace-nowrap border-b border-line bg-canvas px-4 py-3
+           text-left text-xs font-bold uppercase tracking-wide text-muted;
   }
 
   .admin-td {
-    @apply whitespace-nowrap px-3 py-2 text-sm;
+    @apply whitespace-nowrap px-4 py-3 text-sm;
   }
+
+  /* Numbers align on their right edge so magnitudes stack visually. */
+  .admin-td-num,
+  .admin-th-num {
+    @apply text-right tabular-nums;
+  }
+
+  /* Compact desktop buttons. The field sizes are absurd behind a mouse. */
+  .btn-admin,
+  .btn-admin-primary,
+  .btn-admin-quiet {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-bold
+           transition duration-150 ease-out disabled:opacity-40;
+    min-height: 2.25rem;
+  }
+  .btn-admin,
+  .btn-admin-quiet {
+    @apply border border-line-strong bg-white text-ink hover:bg-earth-50;
+  }
+  .btn-admin-quiet {
+    @apply border-transparent bg-transparent text-muted hover:bg-earth-100 hover:text-ink;
+  }
+  .btn-admin-primary {
+    @apply bg-brand-600 text-white shadow-raised hover:bg-brand-700;
+  }
+
+  .link {
+    @apply font-bold text-brand-700 underline-offset-4 hover:underline;
+  }
+
+  /* =========================================================================
+     METRICS
+     ====================================================================== */
 
   .stat-value {
     @apply text-3xl font-black tabular-nums leading-none;
+    letter-spacing: -0.02em;
+  }
+
+  .stat-label {
+    @apply text-xs font-bold text-muted;
+  }
+
+  .stat-unit {
+    @apply ml-1 text-base font-bold text-muted;
+  }
+
+  /* =========================================================================
+     EMPTY + LOADING STATES
+     An empty screen is a screen that failed to explain itself. Every empty
+     state names what is missing and offers the action that fills it.
+     ====================================================================== */
+
+  .empty-state {
+    @apply flex flex-col items-center justify-center gap-3 px-6 py-12 text-center;
+  }
+
+  .empty-state-icon {
+    @apply flex items-center justify-center rounded-full bg-earth-100 text-4xl;
+    width: 4.5rem;
+    height: 4.5rem;
+  }
+
+  .empty-state-title {
+    @apply text-lg font-black text-ink;
+  }
+
+  .empty-state-text {
+    @apply max-w-sm text-sm text-muted;
+  }
+
+  /* Skeletons match the shape of what is loading so the layout does not jump
+     when data lands. Pulse, never shimmer-sweep: a moving highlight on a farm
+     dashboard reads as a value updating. */
+  .skeleton {
+    @apply block rounded-lg bg-earth-100;
+    animation: var(--animate-skeleton);
+  }
+
+  .skeleton-line {
+    @apply block h-4 rounded-md bg-earth-100;
+    animation: var(--animate-skeleton);
+  }
+
+  .skeleton-block {
+    @apply block h-24 rounded-xl bg-earth-100;
+    animation: var(--animate-skeleton);
+  }
+
+  .divider {
+    @apply h-px w-full bg-line;
   }
 }
 
@@ -176,13 +659,88 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+
+  /* Explicit focus ring for elements that swallow the default outline
+     (custom-styled labels wrapping an input, scroll containers). */
+  .focus-ring:focus-visible,
+  .focus-ring-within:focus-within {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+
+  /* Any lockup of digits meant to be compared column-wise. */
+  .num {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  /* Scroll regions inside a sheet must not drag the page behind them. */
+  .scroll-contain {
+    overscroll-behavior: contain;
+  }
+
+  .print-only {
+    display: none;
+  }
 }
 
+/* ---------------------------------------------------------------------------
+   Print — the QR label sheet is the only thing here anyone prints.
+
+   Labels get laminated and zip-tied to a greenhouse frame where they live for
+   years in UV and condensation, so the print path is treated as a product
+   surface: exact colours (crop colour is a wayfinding cue on the frame), no
+   card shadows to smear the toner, and no label ever split across a page break.
+--------------------------------------------------------------------------- */
 @media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+
   .no-print {
     display: none !important;
   }
+
+  .print-only {
+    display: revert;
+  }
+
+  html,
   body {
     background: #fff;
+    color: #000;
+  }
+
+  body {
+    font-size: 11pt;
+  }
+
+  /* Keep the crop colours and QR contrast the browser would otherwise
+     "helpfully" drop when printing backgrounds. */
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    box-shadow: none !important;
+  }
+
+  /* A label cut in half by a page break is a wasted sheet of laminate. */
+  .card,
+  .admin-card,
+  .break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Sticky console chrome has no meaning on paper and would repeat mid-table. */
+  .admin-th {
+    position: static;
+  }
+  thead {
+    display: table-header-group;
+  }
+
+  a[href]::after {
+    content: "";
   }
 }
