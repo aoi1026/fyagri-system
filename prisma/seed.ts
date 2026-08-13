@@ -39,7 +39,19 @@ const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rnd() * arr.length)];
 const gauss = (mean: number, sd: number) =>
   mean + ((rnd() + rnd() + rnd() + rnd() + rnd() + rnd() - 3) / 3) * sd;
 
-const utcDate = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+/**
+ * The JST calendar date of an instant, as the UTC-midnight Date that Prisma
+ * stores in a @db.Date column — i.e. exactly what lib/date.ts workDate() does.
+ *
+ * Using the UTC date here instead was a real bug: between 00:00 and 09:00 JST
+ * the UTC date is still *yesterday*, so a seed run in that window generated no
+ * rows for the day the application considers today, and every "本日" figure on
+ * the dashboard read zero until 09:00.
+ */
+const jstDate = (d: Date) => {
+  const jst = new Date(d.getTime() + 9 * 3600_000);
+  return new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate()));
+};
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 
 // JST is UTC+9 with no DST, so a JST wall-clock instant is a fixed offset.
@@ -47,7 +59,7 @@ const jstAt = (day: Date, hour: number, minute = 0) =>
   new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), hour - 9, minute));
 
 const HISTORY_DAYS = 60;
-const TODAY = utcDate(new Date());
+const TODAY = jstDate(new Date());
 
 async function main() {
   console.log("🌱 Seeding FY agri demo data…");

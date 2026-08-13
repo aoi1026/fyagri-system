@@ -33,6 +33,7 @@
 - [ディレクトリ構成](#ディレクトリ構成)
 - [検証](#検証)
 - [なぜ AppSheet 単体ではなく Next.js か](#なぜ-appsheet-単体ではなく-nextjs-か)
+- [デモ環境](#デモ環境)
 - [本番デプロイ構成](#本番デプロイ構成)
 - [ライセンス](#ライセンス)
 
@@ -479,6 +480,48 @@ AppSheet + Google Workspace は第一候補として妥当な選択肢です。
 Google Workspace は**引き続き活用**します — Looker Studio での経営レポート、
 Drive への写真アーカイブ、Sheets へのエクスポート連携など、
 「作るより繋ぐ方が早い」領域は Google 側に寄せる構成です。
+
+---
+
+## デモ環境
+
+公開デモ: **https://demo.aoi-webstudio.com**
+
+```
+Cloudflare ─▶ nginx（TLS 終端 / demo.aoi-webstudio.com）
+                └─▶ 127.0.0.1:3200  Next.js（pm2: fyagri-demo）
+                        └─▶ 127.0.0.1:55432  PostgreSQL 16（Docker）
+```
+
+| 項目 | 設定 |
+|---|---|
+| プロセス管理 | pm2（`ecosystem.config.cjs`）。`pm2-sunhawk.service` により再起動後も自動復帰 |
+| バインド | `next start -H 127.0.0.1 -p 3200` — nginx 以外から直接到達できないようにする |
+| DB バインド | `127.0.0.1:55432` — 外部公開しない |
+| 秘密情報 | `.env.production.local`（gitignore 済み）。`AUTH_SECRET` は `openssl rand -hex 32` |
+
+### 運用コマンド
+
+```bash
+npm run build && pm2 restart fyagri-demo   # デプロイ
+pm2 logs fyagri-demo                       # ログ
+pm2 save                                   # 再起動後の復帰リストを更新
+```
+
+### デモデータの鮮度
+
+シードは**実行日を最終日とする60日分**を生成します。放置すると翌日以降
+「本日の稼働状況」が 0 件になり、初見の訪問者にはシステムが壊れて見えます。
+`scripts/refresh-demo.sh` を日次で実行すると、常に当日データが存在する状態を保てます。
+（訪問者が変更したデータも同時に初期化されるため、公開デモの自己修復にもなります）
+
+```bash
+# 有効化（毎日 03:10 JST）
+(crontab -l 2>/dev/null; echo "10 3 * * * /home/sunhawk/Development/fyagri-system/scripts/refresh-demo.sh >> /home/sunhawk/.pm2/logs/fyagri-reseed.log 2>&1") | crontab -
+```
+
+> **注意:** 公開デモのため、README 記載のアカウントは誰でもログインできます。
+> データは生成されたデモデータのみで、実データは含みません。
 
 ---
 

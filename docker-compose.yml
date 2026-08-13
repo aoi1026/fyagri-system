@@ -10,7 +10,11 @@ services:
       TZ: Asia/Tokyo
       PGTZ: Asia/Tokyo
     ports:
-      - "55432:5432"
+      # Bound to loopback deliberately. "55432:5432" publishes on 0.0.0.0, which
+      # on an internet-facing host exposes the database to the world — and the
+      # dev password below would be the only thing in the way. The app and
+      # Prisma both connect from this machine, so loopback is sufficient.
+      - "127.0.0.1:55432:5432"
     volumes:
       - fyagri_pgdata:/var/lib/postgresql/data
     healthcheck:
