@@ -326,7 +326,7 @@ Service Worker ── アプリシェルキャッシュ / API はキャッシュ
 ### 前提
 
 - Node.js 20 以上
-- Docker（ローカル PostgreSQL 用）
+- PostgreSQL 16（標準ポート **5432**）
 
 ### 手順
 
@@ -335,14 +335,19 @@ git clone git@github.com:aoi1026/fyagri-system.git
 cd fyagri-system
 npm install
 
-# PostgreSQL 起動 → スキーマ反映 → デモデータ投入
-npm run setup
+# ロールとデータベースを作成
+sudo -u postgres psql -c "CREATE ROLE fyagri LOGIN PASSWORD 'your-password';"
+sudo -u postgres psql -c "CREATE DATABASE fyagri OWNER fyagri ENCODING 'UTF8';"
+
+cp .env.example .env        # DATABASE_URL に上記パスワードを設定
+npm run setup               # prisma generate → db push → デモデータ投入
 
 npm run dev
 # http://localhost:3000
 ```
 
-`npm run setup` は `docker compose up` → `prisma db push` → `db:seed` をまとめて実行します。
+`npm run setup` は `prisma generate` → `prisma db push` → `db:seed` をまとめて実行します。
+Docker は使用しません。既存の PostgreSQL インスタンスにデータベースを1つ追加するだけで動作します。
 
 ### デモアカウント
 
@@ -490,14 +495,14 @@ Drive への写真アーカイブ、Sheets へのエクスポート連携など�
 ```
 Cloudflare ─▶ nginx（TLS 終端 / demo.aoi-webstudio.com）
                 └─▶ 127.0.0.1:3200  Next.js（pm2: fyagri-demo）
-                        └─▶ 127.0.0.1:55432  PostgreSQL 16（Docker）
+                        └─▶ 127.0.0.1:5432   PostgreSQL 16（ホスト常駐）
 ```
 
 | 項目 | 設定 |
 |---|---|
 | プロセス管理 | pm2（`ecosystem.config.cjs`）。`pm2-sunhawk.service` により再起動後も自動復帰 |
 | バインド | `next start -H 127.0.0.1 -p 3200` — nginx 以外から直接到達できないようにする |
-| DB バインド | `127.0.0.1:55432` — 外部公開しない |
+| DB | 同ホストの PostgreSQL 16（`127.0.0.1:5432`）上の `fyagri` データベース。外部公開しない |
 | 秘密情報 | `.env.production.local`（gitignore 済み）。`AUTH_SECRET` は `openssl rand -hex 32` |
 
 ### 運用コマンド
