@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BrandMark } from "@/components/BrandMark";
 import { requireAdmin, ROLE_LABEL } from "@/lib/auth";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { LogoutButton } from "@/components/mobile/LogoutButton";
@@ -18,9 +19,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             href="/admin"
             className="flex shrink-0 items-center gap-2 rounded-lg py-1 pr-2 transition duration-150 ease-out hover:opacity-80"
           >
-            <span className="text-2xl" aria-hidden>
-              🌱
-            </span>
+            <BrandMark size={28} priority />
             <span className="text-lg font-black text-brand-800">FY agri</span>
           </Link>
 

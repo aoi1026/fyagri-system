@@ -9,7 +9,12 @@ export const metadata: Metadata = {
   // apple-touch-icon, so an installed home-screen shortcut on an iPhone would
   // otherwise fall back to a screenshot of the page.
   icons: {
+    // The .ico carries 16-256px so Windows and older browsers pick their own
+    // size; the explicit PNGs are what modern browsers and Android actually use.
     icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
