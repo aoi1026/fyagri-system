@@ -5,6 +5,16 @@ export const metadata: Metadata = {
   title: "FY agri 農場管理",
   description: "ハウス × 栽培ロット × 作業 × 作業者 の農場データ基盤",
   manifest: "/manifest.json",
+  // iOS ignores the web manifest's icons entirely and looks for
+  // apple-touch-icon, so an installed home-screen shortcut on an iPhone would
+  // otherwise fall back to a screenshot of the page.
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   appleWebApp: { capable: true, statusBarStyle: "default", title: "FY agri" },
   formatDetection: { telephone: false },
 };
