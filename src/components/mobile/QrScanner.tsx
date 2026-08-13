@@ -126,7 +126,10 @@ export function QrScanner({ onDetect, paused = false }: Props) {
   }, []);
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-black" style={{ aspectRatio: "3 / 4" }}>
+    <div
+      className="relative overflow-hidden rounded-3xl border border-line bg-black shadow-raised"
+      style={{ aspectRatio: "3 / 4" }}
+    >
       <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
 
       {/* Aiming frame — a target to point at reads better than an instruction. */}
@@ -142,7 +145,7 @@ export function QrScanner({ onDetect, paused = false }: Props) {
       </div>
 
       {state !== "scanning" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 p-6 text-center text-white">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/75 p-6 text-center text-white">
           {state === "starting" && (
             <>
               <span className="text-5xl" aria-hidden>📷</span>

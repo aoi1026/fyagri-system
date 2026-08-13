@@ -16,10 +16,24 @@ const CATEGORIES = [
   { key: "その他", icon: "❓" },
 ];
 
-const SEVERITIES: { key: IssueSeverity; labelKey: "severityLow" | "severityMedium" | "severityHigh"; color: string }[] = [
-  { key: "LOW", labelKey: "severityLow", color: "#65a30d" },
-  { key: "MEDIUM", labelKey: "severityMedium", color: "#ca8a04" },
-  { key: "HIGH", labelKey: "severityHigh", color: "#dc2626" },
+/**
+ * Severity uses the system's own tones instead of ad-hoc hex: brand for 軽い
+ * (nothing is wrong yet), amber for ふつう (look at this), berry for 重い —
+ * berry being reserved for exactly this and for destructive actions. All three
+ * fills carry white text above 4.5:1.
+ */
+const SEVERITIES: {
+  key: IssueSeverity;
+  labelKey: "severityLow" | "severityMedium" | "severityHigh";
+  fill: string;
+}[] = [
+  { key: "LOW", labelKey: "severityLow", fill: "border-brand-600 bg-brand-600 hover:bg-brand-700" },
+  {
+    key: "MEDIUM",
+    labelKey: "severityMedium",
+    fill: "border-amber-500 bg-amber-500 hover:bg-amber-600",
+  },
+  { key: "HIGH", labelKey: "severityHigh", fill: "border-berry-600 bg-berry-600 hover:bg-berry-700" },
 ];
 
 /**
@@ -85,8 +99,22 @@ export function QualitySheet({
   }
 
   return (
-    <Sheet open={open} title={t("reportQuality")} onClose={onClose}>
-      <div className="flex flex-col gap-4">
+    <Sheet
+      open={open}
+      title={t("reportQuality")}
+      onClose={onClose}
+      footer={
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={!category || saving}
+          onClick={() => void save()}
+        >
+          {saving ? t("loading") : t("save")}
+        </button>
+      }
+    >
+      <div className="flex flex-col gap-6">
         <div>
           <span className="label-field">{t("issueCategory")}</span>
           <div className="grid grid-cols-3 gap-2">
@@ -95,12 +123,15 @@ export function QualitySheet({
                 key={c.key}
                 type="button"
                 onClick={() => setCategory(c.key)}
-                className={`btn-sub !h-auto flex-col gap-1 py-3 ${
-                  category === c.key ? "!border-brand-600 !bg-brand-50" : ""
+                aria-pressed={category === c.key}
+                className={`btn-sub min-h-24 flex-col gap-1 px-2 ${
+                  category === c.key
+                    ? "border-brand-600 bg-brand-50 text-brand-800"
+                    : ""
                 }`}
               >
                 <span className="text-3xl" aria-hidden>{c.icon}</span>
-                <span className="text-sm">{c.key}</span>
+                <span className="text-sm leading-tight">{c.key}</span>
               </button>
             ))}
           </div>
@@ -114,12 +145,8 @@ export function QualitySheet({
                 key={s.key}
                 type="button"
                 onClick={() => setSeverity(s.key)}
-                className="btn-sub !min-h-14"
-                style={
-                  severity === s.key
-                    ? { borderColor: s.color, background: `${s.color}1a`, color: s.color }
-                    : undefined
-                }
+                aria-pressed={severity === s.key}
+                className={`btn-sub px-2 ${severity === s.key ? `${s.fill} text-white` : ""}`}
               >
                 {t(s.labelKey)}
               </button>
@@ -127,7 +154,11 @@ export function QualitySheet({
           </div>
         </div>
 
-        <label className="btn-sub cursor-pointer">
+        <label
+          className={`btn-sub focus-ring-within cursor-pointer ${
+            photo ? "border-brand-600 bg-brand-50 text-brand-800" : ""
+          }`}
+        >
           <span aria-hidden className="text-2xl">📸</span>
           {photo ? `✓ ${t("photo")}` : t("takePhoto")}
           <input
@@ -150,10 +181,6 @@ export function QualitySheet({
             rows={3}
           />
         </div>
-
-        <button type="button" className="btn-primary" disabled={!category || saving} onClick={() => void save()}>
-          {saving ? t("loading") : t("save")}
-        </button>
       </div>
     </Sheet>
   );
