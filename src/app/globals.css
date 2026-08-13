@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   FY agri design tokens.
+
+   The field UI is tuned for conditions the office never sees: direct sunlight
+   on a cheap phone screen, gloved or wet hands, workers in their 60s+, and
+   readers who cannot parse Japanese. That drives three hard rules:
+
+     - Minimum touch target 64px; primary actions 96px+.
+     - Deep, saturated colours only — pastels vanish in sunlight.
+     - Numbers big enough to confirm at arm's length without focusing.
+--------------------------------------------------------------------------- */
+
+@theme {
+  --color-brand-50: #f0fdf4;
+  --color-brand-100: #dcfce7;
+  --color-brand-200: #bbf7d0;
+  --color-brand-300: #86efac;
+  --color-brand-400: #4ade80;
+  --color-brand-500: #22c55e;
+  --color-brand-600: #16a34a;
+  --color-brand-700: #15803d;
+  --color-brand-800: #166534;
+  --color-brand-900: #14532d;
+
+  --color-earth-50: #faf8f5;
+  --color-earth-100: #f2ede5;
+  --color-earth-200: #e3d9c9;
+  --color-earth-600: #8a7355;
+  --color-earth-800: #4a3d2c;
+
+  --color-berry-500: #e11d48;
+  --color-berry-600: #be123c;
+  --color-berry-700: #9f1239;
+
+  --color-ink: #14211a;
+  --color-muted: #5b6b62;
+  --color-surface: #ffffff;
+  --color-canvas: #f5f7f4;
+
+  --font-sans: "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic",
+    system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --text-base: 1.0625rem;
+  --radius-field: 1rem;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.6;
+    /* Field workers scroll one-handed; rubber-banding into a pull-to-refresh
+       mid-entry is a good way to lose a half-typed harvest number. */
+    overscroll-behavior-y: none;
+  }
+
+  /* Prevent iOS Safari from zooming on focus — anything under 16px triggers it,
+     and the zoom leaves the worker stranded on a magnified viewport. */
+  input,
+  select,
+  textarea,
+  button {
+    font-size: max(1rem, inherit);
+    font-family: inherit;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Primary field action — thumb-sized, unmissable.
+     Tailwind v4's @apply only accepts real utilities, not other component
+     classes, so the shared base is expressed as a selector list rather than
+     by @apply-ing .btn-field into each variant. */
+  .btn-field,
+  .btn-primary,
+  .btn-danger,
+  .btn-neutral {
+    @apply flex w-full items-center justify-center gap-3 rounded-2xl px-6 text-2xl font-bold
+           shadow-sm transition active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100;
+    min-height: 6rem;
+  }
+
+  .btn-primary {
+    @apply bg-brand-600 text-white active:bg-brand-700;
+  }
+
+  .btn-danger {
+    @apply bg-berry-600 text-white active:bg-berry-700;
+  }
+
+  .btn-neutral {
+    @apply border-2 border-earth-200 bg-white text-ink active:bg-earth-100;
+  }
+
+  /* Secondary action — still well above the 44px accessibility floor. */
+  .btn-sub {
+    @apply flex items-center justify-center gap-2 rounded-xl border-2 border-earth-200
+           bg-white px-4 text-lg font-semibold text-ink transition active:bg-earth-100;
+    min-height: 4rem;
+  }
+
+  .card {
+    @apply rounded-2xl border border-earth-200/70 bg-white p-4 shadow-sm;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold;
+  }
+
+  /* Numeric keypad key — the only "typing" the worker app asks for. */
+  .keypad-key {
+    @apply flex items-center justify-center rounded-2xl border-2 border-earth-200 bg-white
+           text-3xl font-bold text-ink transition active:scale-95 active:bg-earth-100;
+    min-height: 4.5rem;
+  }
+
+  .label-field {
+    @apply mb-2 block text-base font-bold text-muted;
+  }
+
+  .input-field {
+    @apply w-full rounded-xl border-2 border-earth-200 bg-white px-4 py-4 text-xl
+           font-semibold text-ink outline-none focus:border-brand-600;
+  }
+
+  /* Admin console runs on desktops — denser than the field UI on purpose. */
+  .admin-card {
+    @apply rounded-xl border border-earth-200/70 bg-white shadow-sm;
+  }
+
+  .admin-th {
+    @apply whitespace-nowrap px-3 py-2 text-left text-xs font-bold uppercase tracking-wide text-muted;
+  }
+
+  .admin-td {
+    @apply whitespace-nowrap px-3 py-2 text-sm;
+  }
+
+  .stat-value {
+    @apply text-3xl font-black tabular-nums leading-none;
+  }
+}
+
+@layer utilities {
+  .tap-safe {
+    min-height: 4rem;
+    min-width: 4rem;
+  }
+
+  /* Respect the home indicator / notch on the phones this actually runs on. */
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .pt-safe {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+}
