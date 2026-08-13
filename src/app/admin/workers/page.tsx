@@ -2,9 +2,17 @@ import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { formatDuration, periodBounds, periodKey } from "@/lib/date";
-import { fmtNum, fmtJpy } from "@/lib/units";
+import { fmtJpy } from "@/lib/units";
 import { ROLE_LABEL } from "@/lib/auth";
-import { SectionCard, StatTile, Badge, EmptyRow } from "@/components/admin/ui";
+import {
+  SectionCard,
+  StatTile,
+  TableShell,
+  Badge,
+  EmptyRow,
+  PageHeader,
+  FIELD_CONTROL,
+} from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -72,78 +80,106 @@ export default async function WorkersPage({
   const activeCount = rows.filter((r) => r.minutes > 0).length;
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black">作業者</h1>
-          <p className="text-sm text-muted">{period} の稼働実績</p>
-        </div>
-        <form className="flex gap-2">
-          <input
-            type="month"
-            name="period"
-            defaultValue={period}
-            className="rounded-lg border-2 border-earth-200 px-3 py-2 text-sm font-bold"
-          />
-          <button type="submit" className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold text-white">
-            表示
-          </button>
-        </form>
-      </header>
+    <div className="flex flex-col gap-section">
+      <PageHeader
+        title="作業者"
+        sub={`${period} の稼働実績`}
+        actions={
+          <form className="flex shrink-0 items-center gap-2">
+            <label className="sr-only" htmlFor="wk-period">
+              対象月
+            </label>
+            <input
+              id="wk-period"
+              type="month"
+              name="period"
+              defaultValue={period}
+              className={`${FIELD_CONTROL} w-44 tabular-nums`}
+            />
+            <button type="submit" className="btn-admin-primary whitespace-nowrap">
+              表示
+            </button>
+          </form>
+        }
+      />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="登録作業者" value={rows.length} unit="名" />
-        <StatTile label="稼働作業者" value={activeCount} unit="名" sub={`${period}に実績あり`} />
-        <StatTile label="総工数" value={formatDuration(totalMin)} accent="#8a7355" />
-        <StatTile label="労務費（概算）" value={fmtJpy(Math.round(totalCost))} accent="#0891b2" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <StatTile
+          lead
+          label="稼働した作業者"
+          value={activeCount}
+          unit="名"
+          sub={`登録 ${rows.length} 名中 · ${period} に実績あり`}
+        />
+        <StatTile label="登録作業者" value={rows.length} unit="名" tone="earth" sub="在籍・有効" />
+        <StatTile
+          label="総工数"
+          value={formatDuration(totalMin)}
+          sub="完了した作業の合計"
+        />
+        <StatTile
+          label="労務費（概算）"
+          value={fmtJpy(Math.round(totalCost))}
+          tone="earth"
+          sub="時給 × 工数"
+        />
       </div>
 
-      <SectionCard title="一覧">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-earth-200 bg-canvas">
+      <SectionCard title="一覧" count={rows.length} sub="社員番号順">
+        <TableShell sticky={rows.length > 12}>
+          <table className="admin-table">
+            <thead>
               <tr>
                 <th className="admin-th">社員番号</th>
                 <th className="admin-th">氏名</th>
                 <th className="admin-th">権限</th>
                 <th className="admin-th">雇用区分</th>
                 <th className="admin-th">言語</th>
-                <th className="admin-th text-right">稼働日数</th>
-                <th className="admin-th text-right">作業件数</th>
-                <th className="admin-th text-right">担当ハウス</th>
-                <th className="admin-th text-right">総工数</th>
-                <th className="admin-th text-right">労務費</th>
+                <th className="admin-th admin-th-num">稼働日数</th>
+                <th className="admin-th admin-th-num">作業件数</th>
+                <th className="admin-th admin-th-num">担当ハウス</th>
+                <th className="admin-th admin-th-num">総工数</th>
+                <th className="admin-th admin-th-num">労務費</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-earth-200/60">
-              {rows.length === 0 && <EmptyRow colSpan={10} />}
+            <tbody>
+              {rows.length === 0 && (
+                <EmptyRow
+                  colSpan={10}
+                  icon="👤"
+                  label="有効な作業者がいません"
+                  hint="作業者を登録すると、月ごとの稼働日数・工数・労務費がここに集計されます。"
+                />
+              )}
               {rows.map((r) => (
-                <tr key={r.id} className="hover:bg-canvas">
+                <tr key={r.id}>
                   <td className="admin-td font-mono text-xs">{r.employeeCode}</td>
                   <td className="admin-td">
-                    <Link href={`/admin/workers/${r.id}?period=${period}`} className="font-bold text-brand-700">
+                    <Link href={`/admin/workers/${r.id}?period=${period}`} className="link">
                       {r.displayName || r.name}
                     </Link>
                   </td>
                   <td className="admin-td text-muted">{ROLE_LABEL[r.role as keyof typeof ROLE_LABEL]}</td>
                   <td className="admin-td">
-                    <Badge tone={r.employment === "FULL_TIME" ? "#16a34a" : "#8a7355"}>
+                    <Badge tone={r.employment === "FULL_TIME" ? "brand" : "earth"}>
                       {EMPLOYMENT_LABEL[r.employment] ?? r.employment}
                     </Badge>
                   </td>
                   <td className="admin-td text-xs text-muted">{LANG_LABEL[r.lang] ?? r.lang}</td>
-                  <td className="admin-td text-right tabular-nums">{r.days}</td>
-                  <td className="admin-td text-right tabular-nums">{r.sessions}</td>
-                  <td className="admin-td text-right tabular-nums">{r.houses}</td>
-                  <td className="admin-td text-right tabular-nums font-bold">{formatDuration(r.minutes)}</td>
-                  <td className="admin-td text-right tabular-nums text-muted">
+                  <td className="admin-td admin-td-num">{r.days}</td>
+                  <td className="admin-td admin-td-num">{r.sessions}</td>
+                  <td className="admin-td admin-td-num">{r.houses}</td>
+                  <td className="admin-td admin-td-num font-bold">
+                    {r.minutes > 0 ? formatDuration(r.minutes) : <span className="text-muted">—</span>}
+                  </td>
+                  <td className="admin-td admin-td-num text-muted">
                     {r.hourlyCostJpy ? fmtJpy(Math.round((r.hourlyCostJpy * r.minutes) / 60)) : "—"}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </TableShell>
       </SectionCard>
     </div>
   );

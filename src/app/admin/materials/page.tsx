@@ -2,7 +2,16 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { dateKeyToUtc, fullStampJst, recentDateKeys } from "@/lib/date";
 import { fmtNum, fmtJpy, unitLabel } from "@/lib/units";
-import { SectionCard, StatTile, Badge, EmptyRow } from "@/components/admin/ui";
+import {
+  SectionCard,
+  StatTile,
+  TableShell,
+  Badge,
+  EmptyRow,
+  PageHeader,
+  SegGroup,
+  SegLink,
+} from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +24,11 @@ const TYPE_LABEL: Record<string, string> = {
   PACKAGING: "包装",
   OTHER: "その他",
 };
+
+/* Agrochemicals carry a legal window (PHI) and an audit trail; everything else
+   is a calm stock record. That difference is worth one glance, so it is the
+   only distinction the type badge makes. */
+const typeTone = (t: string) => (t === "PESTICIDE" ? "amber" : "earth");
 
 /**
  * 農薬・肥料使用履歴.
@@ -61,77 +75,114 @@ export default async function MaterialsPage({
   const stockValue = materials.reduce((a, m) => a + (m.unitCostJpy ?? 0) * Math.max(0, m.stockQty), 0);
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black">農薬・肥料使用履歴</h1>
-          <p className="text-sm text-muted">直近{days}日 · GAP監査・出荷トレース対応</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {[30, 90, 365].map((d) => (
-            <Link
-              key={d}
-              href={`/admin/materials?days=${d}${sp.type ? `&type=${sp.type}` : ""}`}
-              className={`rounded-lg px-3 py-2 text-sm font-bold ${days === d ? "bg-brand-600 text-white" : "bg-white text-muted"}`}
-            >
-              {d}日
-            </Link>
-          ))}
-          <a
-            href={`/api/export/materials?days=${days}`}
-            className="rounded-lg border-2 border-brand-600 px-3 py-2 text-sm font-bold text-brand-700"
-          >
-            ⬇ CSV出力
-          </a>
-        </div>
-      </header>
+    <div className="flex flex-col gap-section">
+      <PageHeader
+        title="農薬・肥料使用履歴"
+        sub={`直近 ${days} 日 · GAP監査・出荷トレース対応`}
+        actions={
+          <>
+            <SegGroup>
+              {[30, 90, 365].map((d) => (
+                <SegLink
+                  key={d}
+                  href={`/admin/materials?days=${d}${sp.type ? `&type=${sp.type}` : ""}`}
+                  active={days === d}
+                >
+                  {d}日
+                </SegLink>
+              ))}
+            </SegGroup>
+            <a href={`/api/export/materials?days=${days}`} className="btn-admin whitespace-nowrap">
+              <span aria-hidden>⬇</span> CSV出力
+            </a>
+          </>
+        }
+      />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="使用記録" value={usages.length} unit="件" />
-        <StatTile label="うち農薬" value={pesticideCount} unit="件" accent="#7c3aed" />
-        <StatTile label="在庫切れ" value={lowStock.length} unit="品目" accent={lowStock.length ? "#be123c" : "#16a34a"} />
-        <StatTile label="理論在庫金額" value={fmtJpy(stockValue)} accent="#8a7355" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <StatTile
+          lead
+          label="使用記録"
+          value={usages.length}
+          unit="件"
+          sub={`うち農薬 ${pesticideCount} 件 · 直近 ${days} 日`}
+        />
+        <StatTile
+          label="農薬の記録"
+          value={pesticideCount}
+          unit="件"
+          tone="amber"
+          sub="登録番号つき"
+        />
+        <StatTile
+          label="在庫切れ"
+          value={lowStock.length}
+          unit="品目"
+          tone={lowStock.length ? "berry" : "brand"}
+          sub={lowStock.length ? "理論在庫が0以下" : "欠品なし"}
+        />
+        <StatTile
+          label="理論在庫金額"
+          value={fmtJpy(stockValue)}
+          tone="earth"
+          sub={`${materials.length} 品目の合計`}
+        />
       </div>
 
-      <SectionCard title="使用履歴">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-earth-200 bg-canvas">
+      <SectionCard title="使用履歴" count={usages.length} sub="散布の新しい順">
+        <TableShell sticky={usages.length > 12}>
+          <table className="admin-table">
+            <thead>
               <tr>
                 <th className="admin-th">散布日時</th>
                 <th className="admin-th">資材</th>
                 <th className="admin-th">登録番号</th>
                 <th className="admin-th">ハウス / ロット</th>
-                <th className="admin-th text-right">使用量</th>
-                <th className="admin-th text-right">希釈</th>
+                <th className="admin-th admin-th-num">使用量</th>
+                <th className="admin-th admin-th-num">希釈</th>
                 <th className="admin-th">作業者</th>
                 <th className="admin-th">保護具 / 天候</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-earth-200/60">
-              {usages.length === 0 && <EmptyRow colSpan={8} />}
+            <tbody>
+              {usages.length === 0 && (
+                <EmptyRow
+                  colSpan={8}
+                  icon="🧪"
+                  label="この期間の使用記録はありません"
+                  hint="散布は現場アプリで記録され、登録番号・希釈倍率・保護具まで自動で残ります。期間を広げると過去の記録が見つかることがあります。"
+                  action={
+                    days < 365 ? (
+                      <Link href="/admin/materials?days=365" className="btn-admin-primary whitespace-nowrap">
+                        直近365日で見る
+                      </Link>
+                    ) : undefined
+                  }
+                />
+              )}
               {usages.map((u) => (
-                <tr key={u.id} className="hover:bg-canvas">
+                <tr key={u.id}>
                   <td className="admin-td tabular-nums">{fullStampJst(u.appliedAt)}</td>
                   <td className="admin-td">
-                    <span className="font-bold">{u.material.name}</span>
-                    <Badge tone={u.material.type === "PESTICIDE" ? "#7c3aed" : "#0891b2"}>
-                      {TYPE_LABEL[u.material.type]}
-                    </Badge>
+                    <span className="flex items-center gap-2">
+                      <span className="font-bold">{u.material.name}</span>
+                      <Badge tone={typeTone(u.material.type)}>{TYPE_LABEL[u.material.type]}</Badge>
+                    </span>
                   </td>
                   <td className="admin-td font-mono text-xs text-muted">
                     {u.material.registrationNo ?? "—"}
                   </td>
                   <td className="admin-td">
-                    <Link href={`/admin/houses/${u.house.code}`} className="font-bold text-brand-700">
+                    <Link href={`/admin/houses/${u.house.code}`} className="link">
                       {u.house.code}
                     </Link>
-                    {u.lot && <span className="ml-2 text-xs text-muted">{u.lot.lotCode}</span>}
+                    {u.lot && <span className="ml-2 font-mono text-xs text-muted">{u.lot.lotCode}</span>}
                   </td>
-                  <td className="admin-td text-right tabular-nums">
-                    {fmtNum(u.amount, 2)} {unitLabel(u.unit)}
+                  <td className="admin-td admin-td-num">
+                    {fmtNum(u.amount, 2)}
+                    <span className="ml-1 text-xs text-muted">{unitLabel(u.unit)}</span>
                   </td>
-                  <td className="admin-td text-right tabular-nums">{u.dilution ? `${u.dilution}倍` : "—"}</td>
+                  <td className="admin-td admin-td-num">{u.dilution ? `${u.dilution}倍` : "—"}</td>
                   <td className="admin-td">{u.worker.displayName || u.worker.name}</td>
                   <td className="admin-td text-xs text-muted">
                     {[u.ppe, u.weather].filter(Boolean).join(" / ") || "—"}
@@ -140,44 +191,62 @@ export default async function MaterialsPage({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableShell>
       </SectionCard>
 
-      <SectionCard title="資材マスタ">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-earth-200 bg-canvas">
+      <SectionCard title="資材マスタ" count={materials.length} sub="理論在庫は現場の記録から自動計算">
+        <TableShell sticky={materials.length > 12}>
+          <table className="admin-table">
+            <thead>
               <tr>
                 <th className="admin-th">コード</th>
                 <th className="admin-th">名称</th>
                 <th className="admin-th">区分</th>
                 <th className="admin-th">有効成分</th>
-                <th className="admin-th text-right">収穫前日数</th>
-                <th className="admin-th text-right">理論在庫</th>
-                <th className="admin-th text-right">単価</th>
+                <th className="admin-th admin-th-num">収穫前日数</th>
+                <th className="admin-th admin-th-num">理論在庫</th>
+                <th className="admin-th admin-th-num">単価</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-earth-200/60">
+            <tbody>
+              {materials.length === 0 && (
+                <EmptyRow
+                  colSpan={7}
+                  icon="📦"
+                  label="資材が登録されていません"
+                  hint="農薬・肥料を登録すると、散布記録から理論在庫が自動で減っていきます。"
+                />
+              )}
               {materials.map((m) => (
-                <tr key={m.id} className={m.stockQty <= 0 ? "bg-berry-500/5" : ""}>
+                <tr key={m.id}>
                   <td className="admin-td font-mono text-xs">{m.code}</td>
                   <td className="admin-td font-bold">{m.name}</td>
                   <td className="admin-td">
-                    <Badge tone={m.type === "PESTICIDE" ? "#7c3aed" : "#0891b2"}>{TYPE_LABEL[m.type]}</Badge>
+                    <Badge tone={typeTone(m.type)}>{TYPE_LABEL[m.type]}</Badge>
                   </td>
                   <td className="admin-td text-xs text-muted">{m.activeIngredient ?? "—"}</td>
-                  <td className="admin-td text-right tabular-nums">
-                    {m.preHarvestDays != null ? `${m.preHarvestDays}日` : "—"}
+                  <td className="admin-td admin-td-num">
+                    {m.preHarvestDays != null ? `${m.preHarvestDays} 日` : "—"}
                   </td>
-                  <td className={`admin-td text-right tabular-nums font-bold ${m.stockQty <= 0 ? "text-berry-600" : ""}`}>
-                    {fmtNum(m.stockQty, 1)} {unitLabel(m.unit)}
+                  <td className="admin-td admin-td-num font-bold">
+                    <span className={m.stockQty <= 0 ? "text-berry-700" : ""}>
+                      {fmtNum(m.stockQty, 1)}
+                      <span className="ml-1 text-xs font-normal text-muted">
+                        {unitLabel(m.unit)}
+                      </span>
+                    </span>
+                    {m.stockQty <= 0 && (
+                      <span className="ml-2 align-middle">
+                        <Badge tone="berry">欠品</Badge>
+                      </span>
+                    )}
                   </td>
-                  <td className="admin-td text-right tabular-nums text-muted">{fmtJpy(m.unitCostJpy)}</td>
+                  <td className="admin-td admin-td-num text-muted">{fmtJpy(m.unitCostJpy)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </TableShell>
       </SectionCard>
     </div>
   );

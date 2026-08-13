@@ -2,13 +2,32 @@ import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { fullStampJst, formatDuration } from "@/lib/date";
-import { SectionCard, StatTile, Badge, EmptyRow } from "@/components/admin/ui";
+import {
+  SectionCard,
+  StatTile,
+  Badge,
+  EmptyState,
+  PageHeader,
+  SegGroup,
+  SegLink,
+  FIELD_CONTROL,
+} from "@/components/admin/ui";
 import { resolveIssue } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-const SEVERITY_TONE = { HIGH: "#dc2626", MEDIUM: "#ca8a04", LOW: "#65a30d" } as const;
+/* Severity maps onto the system's tones, not onto raw traffic-light hex:
+   berry is reserved for the unresolved and the destructive, amber means "look
+   at this", and a low-severity note is a calm earth record. */
+const SEVERITY_TONE = { HIGH: "berry", MEDIUM: "amber", LOW: "earth" } as const;
 const SEVERITY_LABEL = { HIGH: "重大", MEDIUM: "中", LOW: "軽微" } as const;
+
+const STATUS_LABEL: Record<string, string> = {
+  OPEN: "未対応",
+  INVESTIGATING: "調査中",
+  RESOLVED: "対応済",
+  CLOSED: "完了",
+};
 
 /**
  * 品質管理・トレーサビリティ.
@@ -50,87 +69,149 @@ export default async function QualityPage({
   ]);
 
   const bySeverity = (s: string) => counts.find((c) => c.severity === s)?._count._all ?? 0;
+  const showingAll = status === "all";
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-black">品質管理</h1>
-        <div className="flex gap-2">
-          <Link
-            href="/admin/quality"
-            className={`rounded-lg px-3 py-2 text-sm font-bold ${status !== "all" ? "bg-brand-600 text-white" : "bg-white text-muted"}`}
-          >
-            未対応
-          </Link>
-          <Link
-            href="/admin/quality?status=all"
-            className={`rounded-lg px-3 py-2 text-sm font-bold ${status === "all" ? "bg-brand-600 text-white" : "bg-white text-muted"}`}
-          >
-            すべて
-          </Link>
-        </div>
-      </header>
+    <div className="flex flex-col gap-section">
+      <PageHeader
+        title="品質管理"
+        sub="発生した事実と、その時間帯の作業を並べて表示します（自動的な責任判定はしません）"
+        actions={
+          <SegGroup>
+            <SegLink href="/admin/quality" active={!showingAll}>
+              未対応
+            </SegLink>
+            <SegLink href="/admin/quality?status=all" active={showingAll}>
+              すべて
+            </SegLink>
+          </SegGroup>
+        }
+      />
 
-      <div className="grid grid-cols-3 gap-3">
-        <StatTile label="重大" value={bySeverity("HIGH")} unit="件" accent={SEVERITY_TONE.HIGH} />
-        <StatTile label="中" value={bySeverity("MEDIUM")} unit="件" accent={SEVERITY_TONE.MEDIUM} />
-        <StatTile label="軽微" value={bySeverity("LOW")} unit="件" accent={SEVERITY_TONE.LOW} />
+      {/* Four columns for three tiles: the lead spans two, so the row still
+          closes cleanly instead of wrapping the last tile onto its own line. */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatTile
+          lead
+          label="重大（未対応）"
+          value={bySeverity("HIGH")}
+          unit="件"
+          tone={bySeverity("HIGH") > 0 ? "berry" : "brand"}
+          sub={bySeverity("HIGH") > 0 ? "今日中に確認してください" : "滞留なし"}
+        />
+        <StatTile
+          label="中（未対応）"
+          value={bySeverity("MEDIUM")}
+          unit="件"
+          tone={bySeverity("MEDIUM") > 0 ? "amber" : "brand"}
+        />
+        <StatTile label="軽微（未対応）" value={bySeverity("LOW")} unit="件" tone="earth" />
       </div>
 
-      <SectionCard title={`品質記録（${issues.length}）`}>
-        <ul className="divide-y divide-earth-200/60">
-          {issues.length === 0 && <li className="px-4 py-10 text-center text-sm text-muted">記録がありません</li>}
-          {issues.map((q) => (
-            <li key={q.id} className="flex flex-wrap items-start gap-4 px-4 py-4 hover:bg-canvas">
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={SEVERITY_TONE[q.severity]}>{SEVERITY_LABEL[q.severity]}</Badge>
-                  <span className="font-black">{q.category}</span>
-                  <Link href={`/admin/houses/${q.house.code}`} className="font-bold text-brand-700">
-                    {q.house.code}
-                  </Link>
-                  {q.lot && <Badge tone={q.lot.crop.color}>{q.lot.crop.name}</Badge>}
-                  {q.photos.length > 0 && <span className="text-xs text-muted">📸 {q.photos.length}</span>}
-                </div>
+      <SectionCard
+        title="品質記録"
+        count={issues.length}
+        sub={showingAll ? "すべての記録" : "未対応・調査中のみ"}
+      >
+        {issues.length === 0 ? (
+          <EmptyState
+            icon={showingAll ? "🗂" : "✅"}
+            title={showingAll ? "品質記録がありません" : "未対応の品質問題はありません"}
+            text={
+              showingAll
+                ? "現場アプリから品質問題が報告されると、発生時刻・ロット・その時間帯の作業とともにここに並びます。"
+                : "未対応・調査中の記録はありません。過去の記録は「すべて」から確認できます。"
+            }
+            action={
+              !showingAll ? (
+                <Link href="/admin/quality?status=all" className="btn-admin-primary whitespace-nowrap">
+                  すべての記録を見る
+                </Link>
+              ) : undefined
+            }
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {issues.map((q) => {
+              const open = q.status === "OPEN" || q.status === "INVESTIGATING";
+              return (
+                <li
+                  key={q.id}
+                  className="flex flex-wrap items-start gap-4 px-4 py-4 transition-colors duration-150 ease-out hover:bg-earth-50"
+                >
+                  {/* Severity rail: the one thing that must survive a fast scroll. */}
+                  <span
+                    aria-hidden
+                    className={`mt-1 h-10 w-1 shrink-0 rounded-full ${
+                      q.severity === "HIGH"
+                        ? "bg-berry-600"
+                        : q.severity === "MEDIUM"
+                          ? "bg-amber-500"
+                          : "bg-earth-400"
+                    }`}
+                  />
 
-                <p className="text-sm">{q.description}</p>
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={SEVERITY_TONE[q.severity]}>{SEVERITY_LABEL[q.severity]}</Badge>
+                      <span className="font-black">{q.category}</span>
+                      <Link href={`/admin/houses/${q.house.code}`} className="link">
+                        {q.house.code}
+                      </Link>
+                      {q.lot && <Badge tone={q.lot.crop.color}>{q.lot.crop.name}</Badge>}
+                      {q.photos.length > 0 && (
+                        <span className="chip chip-quiet px-2 py-0.5 text-xs tabular-nums">
+                          📸 {q.photos.length}
+                        </span>
+                      )}
+                    </div>
 
-                {/* Traceability context — the evidence, not a verdict. */}
-                <p className="text-xs text-muted">
-                  発生 {fullStampJst(q.occurredAt)} · 報告 {q.reportedBy.displayName || q.reportedBy.name}
-                  {q.workSession && (
-                    <>
-                      {" · 該当作業 "}
-                      {q.workSession.taskType.icon} {q.workSession.taskType.name} /{" "}
-                      {q.workSession.worker.displayName || q.workSession.worker.name}（
-                      {formatDuration(q.workSession.durationMin)}）
-                    </>
-                  )}
-                  {q.lot && ` · ${q.lot.lotCode}`}
-                </p>
-              </div>
+                    <p className="text-sm">{q.description}</p>
 
-              <div className="flex shrink-0 items-center gap-2">
-                <Badge tone={q.status === "RESOLVED" || q.status === "CLOSED" ? "#16a34a" : "#ca8a04"}>
-                  {q.status === "OPEN" ? "未対応" : q.status === "INVESTIGATING" ? "調査中" : q.status === "RESOLVED" ? "対応済" : "完了"}
-                </Badge>
-                {(q.status === "OPEN" || q.status === "INVESTIGATING") && (
-                  <form action={resolveIssue} className="flex items-center gap-2">
-                    <input type="hidden" name="id" value={q.id} />
-                    <input
-                      name="resolution"
-                      placeholder="対応内容"
-                      className="w-40 rounded-lg border-2 border-earth-200 px-2 py-1 text-xs"
-                    />
-                    <button type="submit" className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-bold text-white">
-                      対応済にする
-                    </button>
-                  </form>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+                    {/* Traceability context — the evidence, not a verdict. */}
+                    <p className="text-xs text-muted">
+                      <span className="tabular-nums">発生 {fullStampJst(q.occurredAt)}</span> · 報告{" "}
+                      {q.reportedBy.displayName || q.reportedBy.name}
+                      {q.workSession && (
+                        <>
+                          {" · 該当作業 "}
+                          {q.workSession.taskType.icon} {q.workSession.taskType.name} /{" "}
+                          {q.workSession.worker.displayName || q.workSession.worker.name}（
+                          {formatDuration(q.workSession.durationMin)}）
+                        </>
+                      )}
+                      {q.lot && ` · ${q.lot.lotCode}`}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    <Badge tone={open ? "amber" : "brand"}>{STATUS_LABEL[q.status] ?? q.status}</Badge>
+                    {open && (
+                      <form action={resolveIssue} className="flex items-center gap-2">
+                        <input type="hidden" name="id" value={q.id} />
+                        <label className="sr-only" htmlFor={`res-${q.id}`}>
+                          対応内容
+                        </label>
+                        <input
+                          id={`res-${q.id}`}
+                          name="resolution"
+                          placeholder="対応内容"
+                          className={`${FIELD_CONTROL} w-48`}
+                        />
+                        <button type="submit" className="btn-admin-primary whitespace-nowrap">
+                          対応済にする
+                        </button>
+                      </form>
+                    )}
+                    {!open && q.resolution && (
+                      <p className="max-w-xs text-right text-xs text-muted">{q.resolution}</p>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </SectionCard>
     </div>
   );

@@ -2,11 +2,26 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { dateKeyToUtc, formatDuration, workDateKey } from "@/lib/date";
 import { fmtNum } from "@/lib/units";
-import { SectionCard, StatTile, Badge, EmptyRow } from "@/components/admin/ui";
+import {
+  SectionCard,
+  StatTile,
+  TableShell,
+  Badge,
+  EmptyRow,
+  EmptyState,
+  PageHeader,
+  FIELD_CONTROL,
+} from "@/components/admin/ui";
 import { AssignmentForm } from "@/components/admin/AssignmentForm";
 import { deleteAssignment } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+const STATUS: Record<string, { label: string; tone: string }> = {
+  PLANNED: { label: "予定", tone: "neutral" },
+  IN_PROGRESS: { label: "作業中", tone: "amber" },
+  DONE: { label: "完了", tone: "brand" },
+};
 
 /**
  * 日次作業計画・配員.
@@ -83,71 +98,115 @@ export default async function PlanPage({
     return t.toISOString().slice(0, 10);
   };
 
-  return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-black">作業計画・配員</h1>
-        <div className="flex items-center gap-2">
-          <Link href={`/admin/plan?date=${shift(-1)}`} className="rounded-lg border-2 border-earth-200 px-3 py-2 text-sm font-bold">
-            ← 前日
-          </Link>
-          <form>
-            <input
-              type="date"
-              name="date"
-              defaultValue={dateKey}
-              className="rounded-lg border-2 border-earth-200 px-3 py-2 text-sm font-bold"
-            />
-            <button type="submit" className="ml-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold text-white">
-              表示
-            </button>
-          </form>
-          <Link href={`/admin/plan?date=${shift(1)}`} className="rounded-lg border-2 border-earth-200 px-3 py-2 text-sm font-bold">
-            翌日 →
-          </Link>
-        </div>
-      </header>
+  const isToday = dateKey === workDateKey();
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label="配員済み" value={assignedWorkers} unit="名" sub={`未配員 ${unplanned.length} 名`} />
-        <StatTile label="計画工数" value={formatDuration(plannedMin)} accent="#8a7355" />
-        <StatTile label="実績工数" value={formatDuration(actualMin)} />
+  return (
+    <div className="flex flex-col gap-section">
+      <PageHeader
+        title="作業計画・配員"
+        sub={`${dateKey}${isToday ? "（今日）" : ""} の計画と実績`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/admin/plan?date=${shift(-1)}`} className="btn-admin whitespace-nowrap">
+              <span aria-hidden>←</span> 前日
+            </Link>
+            <form className="flex shrink-0 items-center gap-2">
+              <label className="sr-only" htmlFor="plan-date">
+                表示する日付
+              </label>
+              <input
+                id="plan-date"
+                type="date"
+                name="date"
+                defaultValue={dateKey}
+                className={`${FIELD_CONTROL} w-44 tabular-nums`}
+              />
+              <button type="submit" className="btn-admin-primary whitespace-nowrap">
+                表示
+              </button>
+            </form>
+            <Link href={`/admin/plan?date=${shift(1)}`} className="btn-admin whitespace-nowrap">
+              翌日 <span aria-hidden>→</span>
+            </Link>
+            {!isToday && (
+              <Link href="/admin/plan" className="btn-admin-quiet whitespace-nowrap">
+                今日へ
+              </Link>
+            )}
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <StatTile
+          lead
+          label="配員済みの作業者"
+          value={assignedWorkers}
+          unit="名"
+          sub={
+            unplanned.length > 0
+              ? `未配員 ${unplanned.length} 名 · 配員 ${assignments.length} 件`
+              : `全員に予定あり · 配員 ${assignments.length} 件`
+          }
+        />
+        <StatTile label="計画工数" value={formatDuration(plannedMin)} tone="earth" sub="予定の合計" />
+        <StatTile label="実績工数" value={formatDuration(actualMin)} sub="記録済みの合計" />
         <StatTile
           label="計画比"
           value={plannedMin > 0 ? `${fmtNum((actualMin / plannedMin) * 100, 0)}%` : "—"}
-          accent={actualMin > plannedMin ? "#be123c" : "#16a34a"}
+          tone={plannedMin > 0 && actualMin > plannedMin ? "amber" : "brand"}
+          // Over plan is worth a look, not an alarm: amber, never berry.
+          sub={
+            plannedMin > 0
+              ? actualMin > plannedMin
+                ? "計画を超過しています"
+                : "計画の範囲内"
+              : "計画工数が未入力です"
+          }
         />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-        <SectionCard title={`配員一覧（${assignments.length}）`}>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-earth-200 bg-canvas">
+      <div className="grid items-start gap-block xl:grid-cols-[1fr_360px]">
+        <SectionCard title="配員一覧" count={assignments.length}>
+          <TableShell sticky={assignments.length > 12}>
+            <table className="admin-table">
+              <thead>
                 <tr>
                   <th className="admin-th">作業者</th>
                   <th className="admin-th">ハウス</th>
                   <th className="admin-th">作物</th>
                   <th className="admin-th">作業</th>
-                  <th className="admin-th text-right">予定</th>
-                  <th className="admin-th text-right">実績</th>
+                  <th className="admin-th admin-th-num">予定</th>
+                  <th className="admin-th admin-th-num">実績</th>
                   <th className="admin-th">状態</th>
-                  <th className="admin-th" />
+                  <th className="admin-th">
+                    <span className="sr-only">操作</span>
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-earth-200/60">
-                {assignments.length === 0 && <EmptyRow colSpan={8} label="この日の配員はありません" />}
+              <tbody>
+                {assignments.length === 0 && (
+                  <EmptyRow
+                    colSpan={8}
+                    icon="🗒"
+                    label="この日の配員はまだありません"
+                    hint="右の「配員を追加」から、作業者・ハウス・作業を選んで割り当てます。前日の計画をコピーする代わりに、1件ずつ確認しながら組めます。"
+                  />
+                )}
                 {assignments.map((a) => {
                   const actual = actualByAssignment.get(a.id) ?? 0;
                   const over = a.plannedMinutes ? actual > a.plannedMinutes * 1.2 : false;
+                  const st = STATUS[a.status] ?? { label: a.status, tone: "neutral" };
                   return (
-                    <tr key={a.id} className="hover:bg-canvas">
-                      <td className="admin-td font-bold">
-                        <span className="text-xs text-muted">{a.worker.employeeCode}</span>{" "}
-                        {a.worker.displayName || a.worker.name}
+                    <tr key={a.id}>
+                      <td className="admin-td">
+                        <span className="font-bold">{a.worker.displayName || a.worker.name}</span>
+                        <span className="ml-2 font-mono text-xs text-muted">
+                          {a.worker.employeeCode}
+                        </span>
                       </td>
                       <td className="admin-td">
-                        <Link href={`/admin/houses/${a.house.code}`} className="font-bold text-brand-700">
+                        <Link href={`/admin/houses/${a.house.code}`} className="link">
                           {a.house.code}
                         </Link>
                       </td>
@@ -155,28 +214,31 @@ export default async function PlanPage({
                         {a.lot && <Badge tone={a.lot.crop.color}>{a.lot.crop.name}</Badge>}
                       </td>
                       <td className="admin-td">
-                        {a.taskType.icon} {a.taskType.name}
+                        <span className="mr-1" aria-hidden>
+                          {a.taskType.icon}
+                        </span>
+                        {a.taskType.name}
                       </td>
-                      <td className="admin-td text-right tabular-nums text-muted">
+                      <td className="admin-td admin-td-num text-muted">
                         {a.plannedMinutes ? formatDuration(a.plannedMinutes) : "—"}
                       </td>
-                      <td className={`admin-td text-right tabular-nums font-bold ${over ? "text-berry-600" : ""}`}>
+                      <td
+                        className={`admin-td admin-td-num font-bold ${over ? "text-berry-700" : ""}`}
+                        title={over ? "予定の120%を超えています" : undefined}
+                      >
                         {actual > 0 ? formatDuration(actual) : "—"}
                       </td>
                       <td className="admin-td">
-                        <Badge
-                          tone={
-                            a.status === "DONE" ? "#16a34a" : a.status === "IN_PROGRESS" ? "#ca8a04" : "#5b6b62"
-                          }
-                        >
-                          {a.status === "DONE" ? "完了" : a.status === "IN_PROGRESS" ? "作業中" : "予定"}
-                        </Badge>
+                        <Badge tone={st.tone}>{st.label}</Badge>
                       </td>
                       <td className="admin-td">
                         {a.status === "PLANNED" && (
                           <form action={deleteAssignment}>
                             <input type="hidden" name="id" value={a.id} />
-                            <button type="submit" className="text-xs font-bold text-berry-600 hover:underline">
+                            <button
+                              type="submit"
+                              className="rounded-lg px-2 py-1 text-xs font-bold text-berry-700 transition duration-150 ease-out hover:bg-berry-50"
+                            >
                               削除
                             </button>
                           </form>
@@ -187,12 +249,12 @@ export default async function PlanPage({
                 })}
               </tbody>
             </table>
-          </div>
+          </TableShell>
         </SectionCard>
 
-        <div className="flex flex-col gap-6">
-          <SectionCard title="配員を追加">
-            <div className="p-4">
+        <div className="flex flex-col gap-block">
+          <SectionCard title="配員を追加" sub={dateKey}>
+            <div className="p-gutter">
               <AssignmentForm
                 dateKey={dateKey}
                 workers={workers}
@@ -202,17 +264,27 @@ export default async function PlanPage({
             </div>
           </SectionCard>
 
-          {unplanned.length > 0 && (
-            <SectionCard title={`未配員（${unplanned.length}）`}>
-              <ul className="flex flex-wrap gap-2 p-4">
+          <SectionCard
+            title="未配員"
+            count={unplanned.length}
+            sub={unplanned.length > 0 ? "この日の予定がない作業者" : undefined}
+          >
+            {unplanned.length === 0 ? (
+              <EmptyState
+                icon="🙌"
+                title="全員に予定があります"
+                text="この日、稼働中の作業者はすべて何らかの作業に割り当てられています。"
+              />
+            ) : (
+              <ul className="flex flex-wrap gap-2 p-gutter">
                 {unplanned.map((w) => (
-                  <li key={w.id} className="chip bg-earth-100 text-muted">
+                  <li key={w.id} className="chip chip-neutral">
                     {w.displayName || w.name}
                   </li>
                 ))}
               </ul>
-            </SectionCard>
-          )}
+            )}
+          </SectionCard>
         </div>
       </div>
     </div>
