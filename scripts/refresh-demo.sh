@@ -35,9 +35,9 @@ set -a
 . ./.env.production.local
 set +a
 
-# Wait for Postgres — on a reboot cron may fire before Docker is ready.
+# Wait for Postgres — on a reboot cron may fire before postgresql@16-main is up.
 for i in $(seq 1 30); do
-  if docker compose exec -T db pg_isready -U fyagri -d fyagri >/dev/null 2>&1; then break; fi
+  if pg_isready -h 127.0.0.1 -p 5432 -U fyagri -d fyagri >/dev/null 2>&1; then break; fi
   [ "$i" -eq 30 ] && { echo "postgres not ready after 30s, aborting"; exit 1; }
   sleep 1
 done
