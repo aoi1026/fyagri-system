@@ -3,7 +3,14 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { recentDateKeys } from "@/lib/date";
 import { fmtNum } from "@/lib/units";
-import { SectionCard, EmptyRow, Badge } from "@/components/admin/ui";
+import {
+  SectionCard,
+  TableShell,
+  EmptyRow,
+  Badge,
+  PageHeader,
+  FIELD_CONTROL,
+} from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -82,52 +89,82 @@ export default async function HousesPage({
     ORDER BY b."sortOrder", h."sortOrder", h.code
   `);
 
-  return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-baseline justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black">ハウスカルテ</h1>
-          <p className="text-sm text-muted">直近30日の実績（{rows.length} 棟）</p>
-        </div>
-        <form className="flex gap-2">
-          <input
-            name="q"
-            defaultValue={q ?? ""}
-            placeholder="ハウス番号・ブロックで検索"
-            className="rounded-lg border-2 border-earth-200 px-3 py-2 text-sm"
-          />
-          <button type="submit" className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white">
-            検索
-          </button>
-        </form>
-      </header>
+  const searching = Boolean(q?.trim());
 
-      <SectionCard title="一覧">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-earth-200 bg-canvas">
+  return (
+    <div className="flex flex-col gap-section">
+      <PageHeader
+        title="ハウスカルテ"
+        sub={`直近30日の実績 · ${rows.length} 棟${searching ? `（「${q}」で絞り込み）` : ""}`}
+        actions={
+          <form className="flex shrink-0 items-center gap-2" role="search">
+            <label className="sr-only" htmlFor="house-q">
+              ハウス検索
+            </label>
+            <input
+              id="house-q"
+              name="q"
+              type="search"
+              defaultValue={q ?? ""}
+              placeholder="ハウス番号・ブロックで検索"
+              className={`${FIELD_CONTROL} w-64`}
+            />
+            <button type="submit" className="btn-admin-primary whitespace-nowrap">
+              検索
+            </button>
+            {searching && (
+              <Link href="/admin/houses" className="btn-admin-quiet whitespace-nowrap">
+                解除
+              </Link>
+            )}
+          </form>
+        }
+      />
+
+      <SectionCard title="一覧" count={rows.length} sub="1行 = 1棟">
+        <TableShell sticky={rows.length > 12}>
+          <table className="admin-table">
+            <thead>
               <tr>
                 <th className="admin-th">ハウス</th>
                 <th className="admin-th">ブロック</th>
                 <th className="admin-th">作物 / ロット</th>
-                <th className="admin-th">面積</th>
-                <th className="admin-th text-right">収穫(30日)</th>
-                <th className="admin-th text-right">工数(30日)</th>
-                <th className="admin-th text-right">単収</th>
-                <th className="admin-th">最終作業</th>
+                <th className="admin-th admin-th-num">面積</th>
+                <th className="admin-th admin-th-num">収穫（30日）</th>
+                <th className="admin-th admin-th-num">工数（30日）</th>
+                <th className="admin-th admin-th-num">単収</th>
+                <th className="admin-th admin-th-num">最終作業</th>
                 <th className="admin-th">品質</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-earth-200/60">
-              {rows.length === 0 && <EmptyRow colSpan={9} />}
+            <tbody>
+              {rows.length === 0 && (
+                <EmptyRow
+                  colSpan={9}
+                  icon={searching ? "🔍" : "🏚"}
+                  label={searching ? "条件に合うハウスがありません" : "ハウスが登録されていません"}
+                  hint={
+                    searching
+                      ? "ハウス番号・ハウス名・ブロック名の一部で検索できます。"
+                      : "ハウスを登録すると、直近30日の収穫と工数がここに集計されます。"
+                  }
+                  action={
+                    searching ? (
+                      <Link href="/admin/houses" className="btn-admin-primary whitespace-nowrap">
+                        絞り込みを解除
+                      </Link>
+                    ) : undefined
+                  }
+                />
+              )}
               {rows.map((r) => {
                 // kg per ㎡ — the number that makes greenhouses comparable
                 // regardless of size, and the basis of any 原価分析 later.
                 const yieldPerM2 = r.areaM2 && r.areaM2 > 0 ? r.qtyKg / r.areaM2 : null;
                 return (
-                  <tr key={r.id} className="hover:bg-canvas">
+                  <tr key={r.id}>
                     <td className="admin-td">
-                      <Link href={`/admin/houses/${r.code}`} className="font-black text-brand-700">
+                      <Link href={`/admin/houses/${r.code}`} className="link font-black">
                         {r.code}
                       </Link>
                     </td>
@@ -135,31 +172,37 @@ export default async function HousesPage({
                     <td className="admin-td">
                       {r.cropName ? (
                         <span className="flex items-center gap-2">
-                          <Badge tone={r.cropColor ?? "#16a34a"}>{r.cropName}</Badge>
-                          <span className="text-xs text-muted">{r.lotCode}</span>
+                          <Badge tone={r.cropColor ?? "brand"}>{r.cropName}</Badge>
+                          <span className="font-mono text-xs text-muted">{r.lotCode}</span>
                         </span>
                       ) : (
-                        <span className="text-xs text-muted">—</span>
+                        <span className="text-xs text-muted">作付なし</span>
                       )}
                     </td>
-                    <td className="admin-td tabular-nums text-muted">{r.areaM2 ? `${r.areaM2}㎡` : "—"}</td>
-                    <td className="admin-td text-right tabular-nums font-bold">{fmtNum(r.qtyKg, 1)} kg</td>
-                    <td className="admin-td text-right tabular-nums">{fmtNum(r.minutes / 60, 1)} h</td>
-                    <td className="admin-td text-right tabular-nums">
+                    <td className="admin-td admin-td-num text-muted">
+                      {r.areaM2 ? `${r.areaM2} ㎡` : "—"}
+                    </td>
+                    <td className="admin-td admin-td-num font-bold">{fmtNum(r.qtyKg, 1)} kg</td>
+                    <td className="admin-td admin-td-num">{fmtNum(r.minutes / 60, 1)} h</td>
+                    <td className="admin-td admin-td-num">
                       {yieldPerM2 != null ? `${fmtNum(yieldPerM2, 2)} kg/㎡` : "—"}
                     </td>
-                    <td className="admin-td text-xs text-muted">
+                    <td className="admin-td admin-td-num text-muted">
                       {r.lastWorkedAt ? new Date(r.lastWorkedAt).toISOString().slice(0, 10) : "—"}
                     </td>
                     <td className="admin-td">
-                      {r.openIssues > 0 ? <Badge tone="#be123c">{r.openIssues}</Badge> : ""}
+                      {r.openIssues > 0 ? (
+                        <Badge tone="berry">未対応 {r.openIssues}</Badge>
+                      ) : (
+                        <span className="text-xs text-faint">—</span>
+                      )}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-        </div>
+        </TableShell>
       </SectionCard>
     </div>
   );

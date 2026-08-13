@@ -56,15 +56,40 @@ export function HarvestSheet({
   }
 
   return (
-    <Sheet open={open} title={t("addHarvest")} onClose={onClose}>
-      <div className="flex flex-col gap-4">
-        <div className="flex items-baseline justify-center gap-2 rounded-2xl bg-white p-4">
-          <span className="text-6xl font-black tabular-nums" style={{ color }}>
-            {value || "0"}
+    <Sheet
+      open={open}
+      title={t("addHarvest")}
+      onClose={onClose}
+      footer={
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={!valid || saving}
+          onClick={() => void save()}
+        >
+          {saving ? t("loading") : t("save")}
+        </button>
+      }
+    >
+      <div className="flex flex-col gap-6">
+        <div className="card flex flex-col items-center gap-2 py-6">
+          <span className="flex items-center gap-2 text-sm font-bold text-muted">
+            <span
+              aria-hidden
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ background: color }}
+            />
+            {cropName}
           </span>
-          <span className="text-2xl font-bold text-muted">{unitLabel(unit)}</span>
+          {/* The one place a crop colour is allowed to carry a value: at 60px
+              the 3:1 large-text threshold is the one that applies. */}
+          <span className="flex items-baseline gap-2">
+            <span className="text-6xl font-black tabular-nums" style={{ color }}>
+              {value || "0"}
+            </span>
+            <span className="text-2xl font-bold text-muted">{unitLabel(unit)}</span>
+          </span>
         </div>
-        <p className="-mt-2 text-center text-sm font-bold text-muted">{cropName}</p>
 
         <Keypad value={value} onChange={setValue} maxLength={6} allowDecimal={unit === "KG"} />
 
@@ -76,17 +101,18 @@ export function HarvestSheet({
                 key={g}
                 type="button"
                 onClick={() => setGrade(g)}
-                className={`btn-sub !min-h-14 ${grade === g ? "!border-brand-600 !bg-brand-50 !text-brand-800" : ""}`}
+                aria-pressed={grade === g}
+                className={`btn-sub px-2 ${
+                  grade === g
+                    ? "border-brand-600 bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-700"
+                    : ""
+                }`}
               >
                 {GRADE_LABEL[g]}
               </button>
             ))}
           </div>
         </div>
-
-        <button type="button" className="btn-primary" disabled={!valid || saving} onClick={() => void save()}>
-          {saving ? t("loading") : t("save")}
-        </button>
       </div>
     </Sheet>
   );

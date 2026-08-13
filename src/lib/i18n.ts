@@ -132,6 +132,10 @@ const ja = {
   // --- sync ---------------------------------------------------------------
   online: "オンライン",
   offline: "オフライン（あとで送信します）",
+  /** Header-chip variant. The full sentence does not fit beside the worker's
+   *  name on a 360px phone and was being truncated to "オフライン（あとで送信…",
+   *  which lost both the reassurance and the unsent count. */
+  offlineShort: "オフライン",
   pendingSync: "未送信",
   syncing: "送信中…",
   synced: "送信しました",
@@ -174,7 +178,7 @@ const en: Dict = {
   myProductivity: "My records", perHour: "Per hour", myAverage: "My average",
   farmAverage: "Farm average", vsLastMonth: "vs last month", workedTime: "Time worked",
   trend: "Trend", last7days: "Last 7 days", noDataYet: "No data yet", keepGoing: "Keep it up",
-  online: "Online", offline: "Offline (will send later)", pendingSync: "Not sent",
+  online: "Online", offline: "Offline (will send later)", offlineShort: "Offline", pendingSync: "Not sent",
   syncing: "Sending…", synced: "Sent", syncFailed: "Could not send",
   savedOnDevice: "Saved on device", syncNow: "Send now",
 };
@@ -211,7 +215,7 @@ const vi: Dict = {
   myProductivity: "Kết quả của tôi", perHour: "Mỗi giờ", myAverage: "Trung bình của tôi",
   farmAverage: "Trung bình nông trại", vsLastMonth: "So tháng trước", workedTime: "Thời gian làm",
   trend: "Biểu đồ", last7days: "7 ngày qua", noDataYet: "Chưa có dữ liệu", keepGoing: "Cố lên",
-  online: "Trực tuyến", offline: "Ngoại tuyến (sẽ gửi sau)", pendingSync: "Chưa gửi",
+  online: "Trực tuyến", offline: "Ngoại tuyến (sẽ gửi sau)", offlineShort: "Ngoại tuyến", pendingSync: "Chưa gửi",
   syncing: "Đang gửi…", synced: "Đã gửi", syncFailed: "Không gửi được",
   savedOnDevice: "Đã lưu trên máy", syncNow: "Gửi ngay",
 };
@@ -248,7 +252,7 @@ const id: Dict = {
   myProductivity: "Catatan saya", perHour: "Per jam", myAverage: "Rata-rata saya",
   farmAverage: "Rata-rata kebun", vsLastMonth: "vs bulan lalu", workedTime: "Waktu kerja",
   trend: "Tren", last7days: "7 hari terakhir", noDataYet: "Belum ada data", keepGoing: "Tetap semangat",
-  online: "Online", offline: "Offline (dikirim nanti)", pendingSync: "Belum terkirim",
+  online: "Online", offline: "Offline (dikirim nanti)", offlineShort: "Offline", pendingSync: "Belum terkirim",
   syncing: "Mengirim…", synced: "Terkirim", syncFailed: "Gagal mengirim",
   savedOnDevice: "Tersimpan di perangkat", syncNow: "Kirim sekarang",
 };
@@ -285,7 +289,7 @@ const zh: Dict = {
   myProductivity: "我的记录", perHour: "每小时", myAverage: "我的平均",
   farmAverage: "农场平均", vsLastMonth: "环比上月", workedTime: "作业时间",
   trend: "趋势", last7days: "近7天", noDataYet: "暂无数据", keepGoing: "继续保持",
-  online: "在线", offline: "离线（稍后发送）", pendingSync: "未发送",
+  online: "在线", offline: "离线（稍后发送）", offlineShort: "离线", pendingSync: "未发送",
   syncing: "发送中…", synced: "已发送", syncFailed: "发送失败",
   savedOnDevice: "已保存到本机", syncNow: "立即发送",
 };

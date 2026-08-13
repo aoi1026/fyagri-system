@@ -8,7 +8,9 @@ export function LogoutButton({ label }: { label: string }) {
   return (
     <button
       type="button"
-      className="btn-sub mt-4 !text-muted"
+      // Quiet by design: logging out is a rare, low-value action on a shared
+      // farm phone, so it stays a plain secondary control at the end of the page.
+      className="btn-sub text-muted"
       disabled={pending}
       onClick={() => start(() => void logoutAction())}
     >

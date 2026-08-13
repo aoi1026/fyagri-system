@@ -38,47 +38,66 @@ export function InventoryRow({
   const repeated =
     previousDiff != null && diff != null && Math.sign(previousDiff) === Math.sign(diff) && diff !== 0;
 
+  const big = diffRate != null && Math.abs(diffRate) > 10;
+  const dirty = existing != null && value !== String(existing.countedQty);
+
   return (
-    <tr className={existing ? "" : "bg-canvas/40"}>
+    // Not-yet-counted rows sit on the canvas tint: at a glance the manager sees
+    // how much of the count is still outstanding without reading the progress
+    // figure at the top of the page.
+    <tr className={existing ? "" : "bg-canvas/60"}>
       <td className="admin-td">
         <span className="font-bold">{material.name}</span>
         <span className="ml-2 font-mono text-xs text-muted">{material.code}</span>
       </td>
       <td className="admin-td">
-        <Badge tone={material.type === "PESTICIDE" ? "#7c3aed" : "#0891b2"}>
+        <Badge tone={material.type === "PESTICIDE" ? "amber" : "earth"}>
           {TYPE_LABEL[material.type] ?? material.type}
         </Badge>
       </td>
-      <td className="admin-td text-right tabular-nums text-muted">
+      <td className="admin-td admin-td-num text-muted">
         {fmtNum(systemQty, 2)} {material.unitLabel}
       </td>
-      <td className="admin-td text-right">
+      <td className="admin-td admin-td-num">
         <form action={action} className="flex items-center justify-end gap-2">
           <input type="hidden" name="period" value={period} />
           <input type="hidden" name="materialId" value={material.id} />
+          <label className="sr-only" htmlFor={`cnt-${material.id}`}>
+            {material.name} の実棚数（{material.unitLabel}）
+          </label>
           <input
+            id={`cnt-${material.id}`}
             name="countedQty"
             inputMode="decimal"
             value={value}
             onChange={(e) => setValue(e.target.value.replace(/[^\d.]/g, ""))}
             placeholder="—"
-            className="w-24 rounded-lg border-2 border-earth-200 px-2 py-1 text-right text-sm tabular-nums"
+            aria-invalid={state.error ? true : undefined}
+            className="w-24 min-h-9 rounded-input border border-line-strong bg-white px-2 py-1 text-right text-sm font-bold tabular-nums text-ink transition duration-150 ease-out placeholder:font-normal placeholder:text-faint hover:border-earth-400 focus:border-brand-600 aria-[invalid=true]:border-berry-500 aria-[invalid=true]:bg-berry-50"
           />
           <button
             type="submit"
             disabled={pending || value === ""}
-            className="rounded-lg bg-brand-600 px-2 py-1 text-xs font-bold text-white disabled:opacity-40"
+            // Idle after a successful save is a real state: keep the ✓ until the
+            // manager edits the figure again, so a long count shows its progress.
+            className={`btn-admin ${
+              state.ok && !dirty ? "border-brand-200 bg-brand-50 text-brand-800" : ""
+            }`}
           >
-            {pending ? "…" : state.ok ? "✓" : "保存"}
+            {pending ? "保存中…" : state.ok && !dirty ? "✓ 保存済" : "保存"}
           </button>
         </form>
       </td>
-      <td className={`admin-td text-right tabular-nums font-bold ${diff && diff < 0 ? "text-berry-600" : diff ? "text-brand-700" : ""}`}>
+      <td
+        className={`admin-td admin-td-num font-bold ${
+          diff ? (diff < 0 ? "text-berry-700" : "text-brand-700") : "text-muted"
+        }`}
+      >
         {diff != null ? `${diff > 0 ? "+" : ""}${fmtNum(diff, 2)}` : "—"}
       </td>
-      <td className="admin-td text-right tabular-nums">
+      <td className="admin-td admin-td-num">
         {diffRate != null ? (
-          <span className={Math.abs(diffRate) > 10 ? "font-bold text-amber-600" : "text-muted"}>
+          <span className={big ? "font-black text-amber-700" : "text-muted"}>
             {diffRate > 0 ? "+" : ""}
             {fmtNum(diffRate, 1)}%
           </span>
@@ -86,13 +105,21 @@ export function InventoryRow({
           "—"
         )}
       </td>
-      <td className="admin-td text-right tabular-nums text-muted">
+      <td className="admin-td admin-td-num text-muted">
         {diffValue != null ? fmtJpy(Math.round(diffValue)) : "—"}
       </td>
-      <td className="admin-td text-xs text-muted">{existing?.countedBy ?? "—"}</td>
+      <td className="admin-td text-xs text-muted">{existing?.countedBy ?? "未記録"}</td>
       <td className="admin-td">
-        {repeated && <Badge tone="#ca8a04">2ヶ月連続</Badge>}
-        {state.error && <span className="text-xs font-bold text-berry-600">{state.error}</span>}
+        <span className="flex flex-wrap items-center gap-2">
+          {repeated && <Badge tone="amber">2ヶ月連続</Badge>}
+          {big && <Badge tone="amber">差異大</Badge>}
+          {state.error && (
+            <span className="flex items-center gap-1 text-xs font-bold text-berry-700">
+              <span aria-hidden>⚠️</span>
+              {state.error}
+            </span>
+          )}
+        </span>
       </td>
     </tr>
   );

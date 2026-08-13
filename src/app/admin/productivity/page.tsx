@@ -5,7 +5,16 @@ import { db } from "@/lib/db";
 import { cropRateDistribution, farmCropStats } from "@/lib/metrics";
 import { periodBounds, periodKey, previousPeriod } from "@/lib/date";
 import { fmtNum, fmtPctDelta, pctDelta, unitLabel } from "@/lib/units";
-import { SectionCard, StatTile, Badge, EmptyRow } from "@/components/admin/ui";
+import {
+  SectionCard,
+  StatTile,
+  TableShell,
+  Badge,
+  EmptyRow,
+  EmptyState,
+  PageHeader,
+  FIELD_CONTROL,
+} from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -96,85 +105,132 @@ export default async function ProductivityPage({
     .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1));
 
   const prevBy = new Map(farmPrev.map((c) => [c.cropId, c]));
+  const selectedCrop = crops.find((c) => c.id === cropId);
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-black">生産性</h1>
-        <form className="flex items-center gap-2">
-          <input
-            type="month"
-            name="period"
-            defaultValue={period}
-            className="rounded-lg border-2 border-earth-200 px-3 py-2 text-sm font-bold"
-          />
-          {cropId && <input type="hidden" name="crop" value={cropId} />}
-          <button type="submit" className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold text-white">
-            表示
-          </button>
-        </form>
-      </header>
+    <div className="flex flex-col gap-section">
+      <PageHeader
+        title="生産性"
+        sub="作物ごとの収穫効率。順位ではなく、中央値との差で読みます。"
+        actions={
+          <form className="flex shrink-0 items-center gap-2">
+            <label className="sr-only" htmlFor="prod-period">
+              対象月
+            </label>
+            <input
+              id="prod-period"
+              type="month"
+              name="period"
+              defaultValue={period}
+              className={`${FIELD_CONTROL} w-44 tabular-nums`}
+            />
+            {cropId && <input type="hidden" name="crop" value={cropId} />}
+            <button type="submit" className="btn-admin-primary whitespace-nowrap">
+              表示
+            </button>
+          </form>
+        }
+      />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {farmNow.map((c) => {
-          const delta = pctDelta(c.rate, prevBy.get(c.cropId)?.rate ?? null);
-          return (
+      {farmNow.length === 0 ? (
+        <section className="admin-card">
+          <EmptyState
+            icon="📉"
+            title={`${period} の収穫データがありません`}
+            text="この月に収穫記録がないか、収穫作業の時間が記録されていません。別の月を選ぶか、現場アプリの記録状況を確認してください。"
+          />
+        </section>
+      ) : (
+        // The crop count is data, not layout: auto-fit keeps five crops on one
+        // even row instead of stranding the fifth tile on a line of its own.
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">
+          {/* Crops are peers here — no lead tile, because "which crop matters
+              most" is a question this screen has no business answering. */}
+          {farmNow.map((c) => (
             <StatTile
               key={c.cropId}
               label={`${c.cropName} 農場平均`}
               value={fmtNum(c.rate)}
               unit={`${unitLabel(c.unit)}/h`}
               accent={c.color}
-              sub={`前月比 ${fmtPctDelta(delta)} · 総収穫 ${fmtNum(c.quantityKg, 0)}kg`}
+              trend={{
+                delta: pctDelta(c.rate, prevBy.get(c.cropId)?.rate ?? null),
+                label: "前月比",
+              }}
+              sub={`総収穫 ${fmtNum(c.quantityKg, 0)} kg`}
             />
-          );
-        })}
-        {farmNow.length === 0 && (
-          <p className="col-span-full rounded-xl bg-white p-6 text-center text-sm text-muted">
-            この期間の収穫データがありません
-          </p>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
 
-      <div className="flex flex-wrap gap-2">
-        {crops.map((c) => (
-          <Link
-            key={c.id}
-            href={`/admin/productivity?period=${period}&crop=${c.id}`}
-            className={`rounded-lg px-3 py-2 text-sm font-bold transition ${
-              c.id === cropId ? "text-white" : "bg-white text-muted hover:bg-earth-100"
-            }`}
-            style={c.id === cropId ? { background: c.color } : undefined}
-          >
-            {c.name}
-          </Link>
-        ))}
+      {/* Crop switcher. The selected crop keeps its own colour so the table's
+          rate column below reads as the same series. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-bold uppercase tracking-wide text-muted">作物</span>
+        <div className="flex flex-wrap gap-1 rounded-xl border border-line bg-white p-1 shadow-raised">
+          {crops.map((c) => {
+            const active = c.id === cropId;
+            return (
+              <Link
+                key={c.id}
+                href={`/admin/productivity?period=${period}&crop=${c.id}`}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3 text-sm font-bold transition duration-150 ease-out ${
+                  active ? "text-white shadow-raised" : "text-muted hover:bg-earth-100 hover:text-ink"
+                }`}
+                style={active ? { background: c.color } : undefined}
+              >
+                {!active && (
+                  <span
+                    aria-hidden
+                    className="h-2 w-2 rounded-full"
+                    style={{ background: c.color }}
+                  />
+                )}
+                {c.name}
+              </Link>
+            );
+          })}
+        </div>
       </div>
 
       <SectionCard
-        title={`作業者別 収穫効率（${period}）`}
+        title={`作業者別 収穫効率${selectedCrop ? `（${selectedCrop.name}）` : ""}`}
+        count={ranked.length}
+        sub={period}
         action={
           dist ? (
-            <span className="text-sm text-muted">
-              中央値 <strong>{fmtNum(dist.median)}</strong> · 対象 {dist.count} 名
+            <span className="flex items-baseline gap-2 text-sm text-muted">
+              中央値
+              <strong className="text-base font-black tabular-nums text-ink">
+                {fmtNum(dist.median)}
+              </strong>
+              <span className="tabular-nums">· 対象 {dist.count} 名</span>
             </span>
           ) : null
         }
       >
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-earth-200 bg-canvas">
+        <TableShell sticky={ranked.length > 12}>
+          <table className="admin-table">
+            <thead>
               <tr>
                 <th className="admin-th">作業者</th>
-                <th className="admin-th text-right">収穫量</th>
-                <th className="admin-th text-right">作業時間</th>
-                <th className="admin-th text-right">効率</th>
-                <th className="admin-th text-right">中央値との差</th>
+                <th className="admin-th admin-th-num">収穫量</th>
+                <th className="admin-th admin-th-num">作業時間</th>
+                <th className="admin-th admin-th-num">効率</th>
+                <th className="admin-th admin-th-num">中央値との差</th>
                 <th className="admin-th">分布内の位置</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-earth-200/60">
-              {ranked.length === 0 && <EmptyRow colSpan={6} />}
+            <tbody>
+              {ranked.length === 0 && (
+                <EmptyRow
+                  colSpan={6}
+                  icon="🧑‍🌾"
+                  label="この作物の収穫実績がありません"
+                  hint="対象月にこの作物の収穫記録と収穫作業の時間が両方そろっている作業者だけが並びます。"
+                />
+              )}
               {ranked.map((r) => {
                 const gap = dist ? pctDelta(r.rate, dist.median) : null;
                 const pos =
@@ -182,36 +238,56 @@ export default async function ProductivityPage({
                     ? ((r.rate - dist.min) / (dist.max - dist.min)) * 100
                     : null;
                 return (
-                  <tr key={r.workerId} className="hover:bg-canvas">
+                  <tr key={r.workerId}>
                     <td className="admin-td">
                       <Link
                         href={`/admin/workers/${r.workerId}?period=${period}`}
-                        className="font-bold text-brand-700"
+                        className="link"
                       >
                         {r.name}
                       </Link>
-                      <span className="ml-2 text-xs text-muted">{r.employeeCode}</span>
+                      <span className="ml-2 font-mono text-xs text-muted">{r.employeeCode}</span>
                     </td>
-                    <td className="admin-td text-right tabular-nums">
-                      {fmtNum(r.quantity, 0)} {unitLabel(r.unit)}
+                    <td className="admin-td admin-td-num">
+                      {fmtNum(r.quantity, 0)}
+                      <span className="ml-1 text-xs text-muted">{unitLabel(r.unit)}</span>
                     </td>
-                    <td className="admin-td text-right tabular-nums">{fmtNum(r.minutes / 60, 1)} h</td>
-                    <td className="admin-td text-right tabular-nums text-base font-black" style={{ color: r.color }}>
+                    <td className="admin-td admin-td-num text-muted">
+                      {fmtNum(r.minutes / 60, 1)} h
+                    </td>
+                    <td
+                      className="admin-td admin-td-num text-base font-black"
+                      style={{ color: r.color }}
+                    >
                       {fmtNum(r.rate)}
                     </td>
-                    <td className="admin-td text-right tabular-nums">
+                    <td className="admin-td admin-td-num">
                       {gap != null ? (
-                        <Badge tone={gap >= 0 ? "#16a34a" : "#8a7355"}>{fmtPctDelta(gap)}</Badge>
+                        // Below the median is a training conversation, not a
+                        // fault: earth, never berry.
+                        <Badge tone={gap >= 0 ? "brand" : "earth"}>{fmtPctDelta(gap)}</Badge>
                       ) : (
                         "—"
                       )}
                     </td>
-                    <td className="admin-td w-40">
+                    <td className="admin-td w-44">
                       {pos != null && (
-                        <span className="relative block h-2 w-32 rounded-full bg-earth-100">
+                        <span className="relative block h-2 w-36 rounded-full bg-earth-100">
+                          {dist && dist.max > dist.min && (
+                            <span
+                              aria-hidden
+                              className="absolute -top-1 h-4 w-px bg-line-strong"
+                              style={{
+                                left: `${Math.min(100, Math.max(0, ((dist.median - dist.min) / (dist.max - dist.min)) * 100))}%`,
+                              }}
+                            />
+                          )}
                           <span
                             className="absolute -top-1 h-4 w-1.5 rounded-full"
-                            style={{ left: `${Math.min(100, Math.max(0, pos))}%`, background: r.color }}
+                            style={{
+                              left: `${Math.min(100, Math.max(0, pos))}%`,
+                              background: r.color,
+                            }}
                           />
                         </span>
                       )}
@@ -221,7 +297,7 @@ export default async function ProductivityPage({
               })}
             </tbody>
           </table>
-        </div>
+        </TableShell>
       </SectionCard>
     </div>
   );

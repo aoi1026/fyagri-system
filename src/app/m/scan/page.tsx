@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QrScanner } from "@/components/mobile/QrScanner";
+import { CropTag } from "@/components/mobile/CropTag";
 import { useApp } from "@/components/mobile/AppProvider";
 import { houseByToken } from "@/lib/offline/bootstrap";
 
@@ -49,13 +50,17 @@ export default function ScanPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-black">{t("scanHouseQr")}</h1>
+    <div className="flex flex-col gap-block">
+      <h1 className="text-2xl font-black">{manual ? t("selectManually") : t("scanHouseQr")}</h1>
 
       {!manual && <QrScanner onDetect={handleDetect} paused={!!error} />}
 
       {error && (
-        <p role="alert" className="rounded-xl bg-berry-500/10 p-4 text-center text-lg font-bold text-berry-600">
+        <p
+          role="alert"
+          className="flex items-center justify-center gap-2 rounded-card border border-berry-200 bg-berry-50 p-4 text-center text-lg font-bold text-berry-700"
+        >
+          <span aria-hidden>⚠️</span>
           {error}
         </p>
       )}
@@ -65,7 +70,9 @@ export default function ScanPage() {
       </button>
 
       {manual && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
+          {/* Text search, not numeric: this is the one keyboard the field app
+              does open, because house codes are alphanumeric (A-012). */}
           <input
             className="input-field"
             placeholder="A-012"
@@ -73,29 +80,52 @@ export default function ScanPage() {
             onChange={(e) => setQuery(e.target.value)}
             inputMode="text"
             autoComplete="off"
+            aria-label={t("house")}
           />
-          <ul className="flex flex-col gap-2">
+
+          <ul className="flex flex-col gap-3">
             {houses.map((h) => (
               <li key={h.id}>
                 <button
                   type="button"
-                  className="card flex w-full items-center gap-3 text-left"
+                  className="card relative flex min-h-20 w-full items-center gap-4 overflow-hidden pl-6 text-left transition duration-150 ease-out hover:shadow-raised-hover active:scale-[0.99]"
                   onClick={() => router.push(`/m/house/${h.id}`)}
                 >
-                  <span className="text-xl font-black">{h.code}</span>
-                  <span className="min-w-0 flex-1 truncate text-muted">{h.block.name}</span>
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-0 left-0 w-2"
+                    style={{ background: h.lots[0]?.crop.color ?? "#d0c3aa" }}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xl font-black">{h.code}</span>
+                    <span className="block truncate text-sm text-muted">{h.block.name}</span>
+                  </span>
                   {h.lots[0] && (
-                    <span
-                      className="chip shrink-0 text-white"
-                      style={{ background: h.lots[0].crop.color }}
-                    >
-                      {h.lots[0].crop.name}
-                    </span>
+                    <CropTag name={h.lots[0].crop.name} color={h.lots[0].crop.color} />
                   )}
+                  <span aria-hidden className="shrink-0 text-2xl text-faint">›</span>
                 </button>
               </li>
             ))}
-            {houses.length === 0 && <li className="p-4 text-center text-muted">—</li>}
+
+            {houses.length === 0 && (
+              <li className="card empty-state">
+                <span className="empty-state-icon" aria-hidden>🔎</span>
+                <p className="empty-state-title">{t("houseNotFound")}</p>
+                <p className="empty-state-text">{t("scanHouseQr")}</p>
+                <button
+                  type="button"
+                  className="btn-primary mt-2"
+                  onClick={() => {
+                    setQuery("");
+                    setManual(false);
+                  }}
+                >
+                  <span className="text-4xl" aria-hidden>📷</span>
+                  {t("scan")}
+                </button>
+              </li>
+            )}
           </ul>
         </div>
       )}

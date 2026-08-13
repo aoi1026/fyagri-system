@@ -3,6 +3,7 @@
 import { use, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/components/mobile/AppProvider";
+import { CropTag } from "@/components/mobile/CropTag";
 import { houseById, resolveScan, taskById } from "@/lib/offline/bootstrap";
 import { taskName } from "@/lib/i18n";
 import { startWork } from "@/lib/offline/actions";
@@ -30,7 +31,14 @@ export default function HousePage({ params }: { params: Promise<{ id: string }> 
   const [busy, setBusy] = useState(false);
 
   if (!boot || !house || !ctx) {
-    return <p className="p-6 text-center text-muted">{t("loading")}</p>;
+    return (
+      <div className="flex flex-col gap-4" aria-busy>
+        <span className="skeleton h-40 w-full" />
+        <span className="skeleton-line w-1/3" />
+        <span className="skeleton-block" />
+        <span className="sr-only">{t("loading")}</span>
+      </div>
+    );
   }
 
   const chosenLot = ctx.lots.find((l) => l.id === lotId) ?? ctx.lot ?? ctx.lots[0];
@@ -60,31 +68,39 @@ export default function HousePage({ params }: { params: Promise<{ id: string }> 
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-block">
       {/* Confirmation card — the worker must be able to see, at a glance, that
-          the machine understood which greenhouse they are standing in. */}
-      <section
-        className="rounded-2xl p-5 text-white shadow-md"
-        style={{ background: chosenLot?.crop.color ?? "#16a34a" }}
-      >
-        <p className="text-sm font-bold opacity-90">
+          the machine understood which greenhouse they are standing in. The house
+          code therefore gets the whole card at 48px on deep brand green, with the
+          crop colour as the rail across the top (crop colours are chosen for
+          printed labels and are not reliable text grounds). */}
+      <section className="relative overflow-hidden rounded-3xl bg-brand-800 px-6 pt-8 pb-6 text-white shadow-raised">
+        <span
+          aria-hidden
+          className="absolute inset-x-0 top-0 h-2"
+          style={{ background: chosenLot?.crop.color ?? "#177d47" }}
+        />
+        <p className="text-sm font-bold text-brand-100">
           {house.block.name} · {t("house")}
         </p>
-        <p className="text-5xl font-black leading-tight">{house.code}</p>
+        <p className="text-5xl font-black">{house.code}</p>
         {chosenLot ? (
-          <p className="mt-2 text-lg font-bold">
-            {chosenLot.crop.name}
-            <span className="ml-2 text-sm font-semibold opacity-80">{chosenLot.lotCode}</span>
+          <p className="mt-3 flex flex-wrap items-center gap-2">
+            <CropTag name={chosenLot.crop.name} color={chosenLot.crop.color} onDark />
+            <span className="text-sm font-semibold text-brand-100">{chosenLot.lotCode}</span>
           </p>
         ) : (
-          <p className="mt-2 text-sm font-semibold opacity-80">栽培ロットなし</p>
+          <p className="mt-3 text-sm font-semibold text-brand-100">栽培ロットなし</p>
         )}
       </section>
 
       {active && (
-        <div className="rounded-xl bg-amber-500/15 p-4 text-center font-bold text-amber-700">
-          {t("workingNow")} — {active.houseCode}
-          <button type="button" className="btn-sub mt-3" onClick={() => router.push("/m/work")}>
+        <div className="flex flex-col gap-3 rounded-card border border-amber-300 bg-amber-50 p-4">
+          <p className="flex items-center gap-2 font-bold text-amber-700">
+            <span aria-hidden className="text-xl">⏱</span>
+            {t("workingNow")} — {active.houseCode}
+          </p>
+          <button type="button" className="btn-sub" onClick={() => router.push("/m/work")}>
             {t("inProgress")} →
           </button>
         </div>
@@ -93,29 +109,37 @@ export default function HousePage({ params }: { params: Promise<{ id: string }> 
       {ctx.lots.length > 1 && (
         <section>
           <h2 className="label-field">{t("lot")}</h2>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             {ctx.lots.map((l) => (
               <button
                 key={l.id}
                 type="button"
                 onClick={() => setLotId(l.id)}
-                className={`btn-sub flex-col !items-start !px-3 ${
-                  chosenLot?.id === l.id ? "!border-brand-600 !bg-brand-50" : ""
+                aria-pressed={chosenLot?.id === l.id}
+                className={`btn-sub min-h-20 flex-col items-start gap-1 px-4 ${
+                  chosenLot?.id === l.id ? "border-brand-600 bg-brand-50" : ""
                 }`}
               >
-                <span className="font-black" style={{ color: l.crop.color }}>{l.crop.name}</span>
-                <span className="text-xs text-muted">{l.lotCode}</span>
+                <span className="flex items-center gap-2 font-black">
+                  <span
+                    aria-hidden
+                    className="h-3 w-3 shrink-0 rounded-full"
+                    style={{ background: l.crop.color }}
+                  />
+                  {l.crop.name}
+                </span>
+                <span className="text-xs font-bold text-muted">{l.lotCode}</span>
               </button>
             ))}
           </div>
         </section>
       )}
 
-      <section>
-        <h2 className="label-field">{t("selectTask")}</h2>
+      <section className="flex flex-col gap-4">
+        <h2 className="label-field !mb-0">{t("selectTask")}</h2>
 
         {suggested.length > 0 && (
-          <div className="mb-3 grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             {suggested.map((tt) => (
               <TaskButton
                 key={tt.id}
@@ -129,11 +153,20 @@ export default function HousePage({ params }: { params: Promise<{ id: string }> 
           </div>
         )}
 
-        <details open={suggested.length === 0}>
-          <summary className="cursor-pointer py-2 font-bold text-muted">
-            {t("otherTask")} ({others.length})
+        <details open={suggested.length === 0} className="group">
+          <summary className="tap-safe flex cursor-pointer list-none items-center justify-between gap-4 rounded-card px-4 font-bold text-muted [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center gap-2">
+              {t("otherTask")}
+              <span className="chip chip-neutral tabular-nums">{others.length}</span>
+            </span>
+            <span
+              aria-hidden
+              className="text-xl transition duration-150 ease-out group-open:rotate-180"
+            >
+              ⌄
+            </span>
           </summary>
-          <div className="mt-2 grid grid-cols-2 gap-2">
+          <div className="mt-2 grid grid-cols-2 gap-3">
             {others.map((tt) => (
               <TaskButton
                 key={tt.id}
@@ -147,15 +180,36 @@ export default function HousePage({ params }: { params: Promise<{ id: string }> 
         </details>
       </section>
 
-      <button
-        type="button"
-        className="btn-primary sticky bottom-20"
-        disabled={!chosenTaskId || busy || !!active}
-        onClick={() => void begin()}
-      >
-        ▶ {t("startWork")}
-        {chosenTask && <span className="text-lg font-bold opacity-90">· {taskName(chosenTask, lang)}</span>}
-      </button>
+      {/* The start button only exists once a task is chosen.
+          Rendering it disabled the rest of the time cost 96px of a small screen
+          and covered the very task tiles the worker is trying to read — and an
+          opacity-40 button over a scrolling grid reads as a rendering fault.
+          A scan usually auto-selects the task, so in the common path this bar is
+          present immediately anyway.
+
+          Sticky above the tab bar; --sticky-bottom is published by MobileShell
+          and already accounts for the home indicator. The bar bleeds past the
+          shell's padding (-mx-4) and carries a short gradient above it so
+          content scrolling underneath separates cleanly. */}
+      {chosenTaskId && (
+        <div
+          className="sticky bottom-[var(--sticky-bottom)] z-10 -mx-4 mt-2 bg-canvas px-4 pb-2 pt-3
+                     before:pointer-events-none before:absolute before:inset-x-0 before:-top-6
+                     before:h-6 before:bg-gradient-to-t before:from-canvas before:to-transparent"
+        >
+          <button
+            type="button"
+            className="btn-primary flex-col gap-1"
+            disabled={busy || !!active}
+            onClick={() => void begin()}
+          >
+            <span>▶ {t("startWork")}</span>
+            {chosenTask && (
+              <span className="text-base font-bold opacity-90">{taskName(chosenTask, lang)}</span>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -177,12 +231,22 @@ function TaskButton({
     <button
       type="button"
       onClick={onClick}
-      className={`btn-sub !h-auto flex-col gap-1 py-3 ${
-        selected ? "!border-brand-600 !bg-brand-50" : highlight ? "!border-brand-300" : ""
+      aria-pressed={selected}
+      className={`btn-sub min-h-24 flex-col gap-2 px-2 ${
+        selected
+          ? "border-brand-600 bg-brand-50 text-brand-800"
+          : highlight
+            ? "border-brand-300"
+            : ""
       }`}
-      style={selected ? { borderColor: task.color } : undefined}
     >
-      <span className="text-3xl" aria-hidden>{task.icon}</span>
+      <span
+        aria-hidden
+        className="flex h-11 w-11 items-center justify-center rounded-xl text-2xl"
+        style={{ background: `${task.color}1f` }}
+      >
+        {task.icon}
+      </span>
       <span className="text-center text-sm leading-tight">{label}</span>
     </button>
   );
