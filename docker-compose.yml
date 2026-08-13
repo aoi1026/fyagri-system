@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: fyagri-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fyagri
+      POSTGRES_PASSWORD: fyagri_dev_pw
+      POSTGRES_DB: fyagri
+      TZ: Asia/Tokyo
+      PGTZ: Asia/Tokyo
+    ports:
+      - "55432:5432"
+    volumes:
+      - fyagri_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fyagri -d fyagri"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  fyagri_pgdata:
