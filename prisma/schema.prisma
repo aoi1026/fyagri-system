@@ -1,0 +1,674 @@
+// FY agri — 農場統合管理システム / Farm Integrated Management System
+//
+// Design axis:  House(ハウス) × CultivationLot(栽培ロット) × Task(作業) × Worker(作業者)
+//
+// Every field-originated row carries `clientUuid` (unique). That single column is
+// what makes offline-first safe: a phone generates the UUID before the record
+// leaves the device, so replaying a queued sync batch can never double-insert.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  WORKER // 一般作業者   — mobile PWA only
+  LEADER // 班長         — mobile + own team's numbers
+  MANAGER // 管理者       — full admin console
+  ADMIN // システム管理者 — + master data & users
+}
+
+enum Lang {
+  JA // 日本語
+  EN // English
+  VI // Tiếng Việt
+  ID // Bahasa Indonesia
+  ZH // 中文
+}
+
+enum EmploymentType {
+  FULL_TIME // 正社員
+  PART_TIME // パート
+  TECHNICAL_INTERN // 技能実習生
+  SPECIFIED_SKILLED // 特定技能
+  TEMPORARY // 臨時
+}
+
+enum TaskCategory {
+  HARVEST // 収穫
+  PLANTING // 定植・播種
+  PEST_CONTROL // 防除
+  FERTILIZING // 施肥・潅水
+  MAINTENANCE // 管理作業（摘芯・誘引・除草など）
+  SORTING // 調製・選別
+  SHIPPING // 出荷
+  CLEANING // 片付け・清掃
+  OTHER // その他
+}
+
+enum Unit {
+  KG // kg
+  BUNCH // 束
+  PIECE // 本・株
+  TRAY // トレイ
+  CASE // ケース
+  M2 // ㎡
+  L // リットル
+  MIN // 分
+}
+
+enum HarvestGrade {
+  A // 秀
+  B // 優
+  C // 良
+  OUT // 規格外
+}
+
+enum LotStatus {
+  PLANNED // 計画中
+  GROWING // 生育中
+  HARVESTING // 収穫中
+  FINISHED // 終了
+  ABANDONED // 廃棄・中止
+}
+
+enum WorkStatus {
+  ACTIVE // 作業中
+  COMPLETED // 完了
+  CANCELLED // 取消
+}
+
+enum AssignmentStatus {
+  PLANNED // 計画
+  IN_PROGRESS // 着手
+  DONE // 完了
+  SKIPPED // 未実施
+}
+
+enum MaterialType {
+  PESTICIDE // 農薬
+  FERTILIZER // 肥料
+  SEED // 種子
+  SEEDLING // 苗
+  CONSUMABLE // 資材・消耗品
+  PACKAGING // 包装資材
+  OTHER
+}
+
+enum IssueSeverity {
+  LOW // 軽微
+  MEDIUM // 中
+  HIGH // 重大
+}
+
+enum IssueStatus {
+  OPEN // 未対応
+  INVESTIGATING // 調査中
+  RESOLVED // 対応済
+  CLOSED // 完了
+}
+
+enum PhotoKind {
+  HARVEST // 収穫後写真
+  QUALITY // 品質問題
+  GROWTH // 生育記録
+  MATERIAL // 資材・散布記録
+  OTHER
+}
+
+enum SessionSource {
+  QR // QRコード読取（推奨）
+  MANUAL // 手動選択
+  ADMIN // 管理者による代理入力
+}
+
+// ---------------------------------------------------------------------------
+// Organisation & master data
+// ---------------------------------------------------------------------------
+
+/// 農場（拠点）。福岡・大分など複数拠点を想定。
+model Farm {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  address   String?
+  timezone  String   @default("Asia/Tokyo")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  blocks  Block[]
+  workers Worker[]
+
+  @@map("farms")
+}
+
+/// ブロック（ハウス群）。作業計画の割当単位。
+model Block {
+  id        String   @id @default(cuid())
+  farmId    String
+  code      String
+  name      String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  farm   Farm    @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  houses House[]
+
+  @@unique([farmId, code])
+  @@map("blocks")
+}
+
+/// ハウス（約300棟）。QRコードの貼付対象。
+model House {
+  id        String  @id @default(cuid())
+  blockId   String
+  code      String  @unique // 例: A-012
+  name      String
+  areaM2    Float? // 面積(㎡) — 単収(kg/㎡)算出に使用
+  bays      Int? // 間口・畝数
+  /// QRラベルに埋め込む不透明トークン。ハウスIDを直接晒さない。
+  qrToken   String  @unique @default(cuid())
+  note      String?
+  active    Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  block          Block           @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  lots           CultivationLot[]
+  workSessions   WorkSession[]
+  harvestRecords HarvestRecord[]
+  materialUsages MaterialUsage[]
+  qualityIssues  QualityIssue[]
+  photos         Photo[]
+  assignments    WorkAssignment[]
+
+  @@index([blockId, sortOrder])
+  @@index([active])
+  @@map("houses")
+}
+
+/// 作物マスタ。大葉は「束」、いちごは「kg」など主計量単位が異なるため
+/// 単位換算係数を持たせ、横断比較用に kg 換算値を保持する。
+model Crop {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String // 大葉 / いちご / ベビーリーフ ...
+  nameEn      String?
+  primaryUnit Unit    @default(KG)
+  /// primaryUnit 1単位あたりの kg 換算係数。束=0.02kg など。
+  unitToKg    Float   @default(1)
+  /// 標準収穫ペース（primaryUnit / 時間）。教育・目標値の基準線。
+  standardRatePerHour Float?
+  color       String  @default("#16a34a") // UI上の識別色
+  active      Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  varieties CropVariety[]
+  lots      CultivationLot[]
+
+  @@map("crops")
+}
+
+/// 品種
+model CropVariety {
+  id     String  @id @default(cuid())
+  cropId String
+  code   String
+  name   String
+  note   String?
+
+  crop Crop             @relation(fields: [cropId], references: [id], onDelete: Cascade)
+  lots CultivationLot[]
+
+  @@unique([cropId, code])
+  @@map("crop_varieties")
+}
+
+/// 栽培ロット — トレーサビリティの基本単位。
+/// 「どのハウスで・いつ定植した・何の作物か」を束ね、収穫・農薬・品質を紐付ける。
+model CultivationLot {
+  id        String    @id @default(cuid())
+  lotCode   String    @unique // 例: 2026-A012-OOBA-01
+  houseId   String
+  cropId    String
+  varietyId String?
+  status    LotStatus @default(PLANNED)
+
+  plantedOn        DateTime? @db.Date // 定植日
+  expectedStartOn  DateTime? @db.Date // 収穫開始予定
+  expectedEndOn    DateTime? @db.Date // 収穫終了予定
+  closedOn         DateTime? @db.Date // 実終了日
+  plantCount       Int? // 株数
+  targetQuantity   Float? // 目標収量（primaryUnit）
+  note             String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  house          House            @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  crop           Crop             @relation(fields: [cropId], references: [id])
+  variety        CropVariety?     @relation(fields: [varietyId], references: [id])
+  workSessions   WorkSession[]
+  harvestRecords HarvestRecord[]
+  materialUsages MaterialUsage[]
+  qualityIssues  QualityIssue[]
+  photos         Photo[]
+  assignments    WorkAssignment[]
+
+  @@index([houseId, status])
+  @@index([cropId, status])
+  @@index([status, expectedEndOn])
+  @@map("cultivation_lots")
+}
+
+/// 作業者（約60名）。個人スマホからPINでログインする。
+model Worker {
+  id           String         @id @default(cuid())
+  farmId       String
+  employeeCode String         @unique // ログインID（数字4桁など、入力negligible）
+  name         String
+  nameKana     String?
+  displayName  String? // 現場での呼び名
+  lang         Lang           @default(JA)
+  role         Role           @default(WORKER)
+  employment   EmploymentType @default(FULL_TIME)
+  /// bcrypt hash of the numeric PIN.
+  pinHash      String
+  /// 原価分析用の時間単価（円/時）。管理者のみ閲覧。
+  hourlyCostJpy Int?
+  phone        String?
+  hiredOn      DateTime?      @db.Date
+  active       Boolean        @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  farm            Farm             @relation(fields: [farmId], references: [id])
+  workSessions    WorkSession[]
+  harvestRecords  HarvestRecord[]
+  materialUsages  MaterialUsage[]
+  assignments     WorkAssignment[]
+  reportedIssues  QualityIssue[]   @relation("IssueReporter")
+  photos          Photo[]
+  inventoryCounts InventoryCount[]
+  auditLogs       AuditLog[]
+
+  @@index([farmId, active])
+  @@map("workers")
+}
+
+/// 作業種別マスタ。多言語ラベルを保持し、現場UIは母語で表示する。
+model TaskType {
+  id       String       @id @default(cuid())
+  code     String       @unique
+  name     String // 日本語
+  nameEn   String?
+  nameVi   String?
+  nameId   String?
+  nameZh   String?
+  category TaskCategory
+  icon     String       @default("🌱")
+  color    String       @default("#16a34a")
+
+  /// 収穫量の入力を求めるか
+  requiresHarvest  Boolean @default(false)
+  /// 資材（農薬・肥料）使用量の入力を求めるか
+  requiresMaterial Boolean @default(false)
+  /// 作業後写真を必須にするか
+  requiresPhoto    Boolean @default(false)
+
+  /// 標準工数（分/10a など）— 作業標準化・計画立案の基準
+  standardMinutes Float?
+  sortOrder       Int     @default(0)
+  active          Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workSessions   WorkSession[]
+  assignments    WorkAssignment[]
+  materialUsages MaterialUsage[]
+
+  @@index([category, sortOrder])
+  @@map("task_types")
+}
+
+/// 資材マスタ（農薬・肥料・消耗品）。農薬はGAP監査に必要な項目を保持する。
+model Material {
+  id     String       @id @default(cuid())
+  code   String       @unique
+  name   String
+  type   MaterialType
+  maker  String?
+  unit   Unit         @default(L)
+
+  /// 農薬登録番号（農薬のみ）
+  registrationNo   String?
+  /// 有効成分
+  activeIngredient String?
+  /// 収穫前日数（PHI）。この日数以内の収穫は警告対象。
+  preHarvestDays   Int?
+  /// 総使用回数の上限
+  maxApplications  Int?
+  /// 標準希釈倍率
+  standardDilution Int?
+
+  /// 在庫数量（棚卸で補正）
+  stockQty  Float @default(0)
+  unitCostJpy Int?
+  active    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  usages          MaterialUsage[]
+  inventoryCounts InventoryCount[]
+
+  @@index([type, active])
+  @@map("materials")
+}
+
+// ---------------------------------------------------------------------------
+// Planning
+// ---------------------------------------------------------------------------
+
+/// 日次作業計画・配員。前日に管理者が組み、当日スマホの「今日の作業」に出る。
+model WorkAssignment {
+  id         String           @id @default(cuid())
+  workDate   DateTime         @db.Date
+  workerId   String
+  houseId    String
+  lotId      String?
+  taskTypeId String
+  status     AssignmentStatus @default(PLANNED)
+
+  plannedMinutes  Int?
+  plannedQuantity Float?
+  sortOrder       Int     @default(0)
+  note            String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  worker   Worker          @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  house    House           @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  lot      CultivationLot? @relation(fields: [lotId], references: [id])
+  taskType TaskType        @relation(fields: [taskTypeId], references: [id])
+  sessions WorkSession[]
+
+  @@unique([workDate, workerId, houseId, taskTypeId])
+  @@index([workDate, workerId])
+  @@index([workDate, houseId])
+  @@index([workDate, status])
+  @@map("work_assignments")
+}
+
+// ---------------------------------------------------------------------------
+// Field transactions (offline-capable)
+// ---------------------------------------------------------------------------
+
+/// 作業実績 — システムの中心となるファクトテーブル。
+/// 「誰が・いつ・どのハウスで・何の作業を・何分」を1行で表す。
+model WorkSession {
+  id String @id @default(cuid())
+
+  /// 端末側で採番される冪等キー。オフライン同期の再送を安全にする。
+  clientUuid String @unique
+
+  workerId     String
+  houseId      String
+  lotId        String?
+  taskTypeId   String
+  assignmentId String?
+
+  workDate  DateTime   @db.Date // JST基準の作業日（集計キー）
+  startedAt DateTime
+  endedAt   DateTime?
+  /// 休憩・中断を除いた実作業分。endedAt 確定時に算出して保持（集計高速化）。
+  durationMin Int?
+  breakMin    Int        @default(0)
+  status      WorkStatus @default(ACTIVE)
+  source      SessionSource @default(QR)
+
+  note     String?
+  deviceId String?
+  lat      Float?
+  lng      Float?
+
+  /// 端末で記録された時刻とサーバ受信時刻の差（秒）。オフライン滞留の可視化用。
+  syncLagSec Int?
+  syncedAt   DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  worker         Worker          @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  house          House           @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  lot            CultivationLot? @relation(fields: [lotId], references: [id])
+  taskType       TaskType        @relation(fields: [taskTypeId], references: [id])
+  assignment     WorkAssignment? @relation(fields: [assignmentId], references: [id])
+  harvestRecords HarvestRecord[]
+  materialUsages MaterialUsage[]
+  qualityIssues  QualityIssue[]
+  photos         Photo[]
+
+  @@index([workDate, workerId])
+  @@index([workDate, houseId])
+  @@index([workerId, startedAt])
+  @@index([houseId, startedAt])
+  @@index([lotId, workDate])
+  @@index([taskTypeId, workDate])
+  @@index([status])
+  @@map("work_sessions")
+}
+
+/// 収穫実績。大葉は「束」、いちごは「kg」で入力し、
+/// 横断比較のため kg 換算値 (quantityKg) も同時に保持する。
+model HarvestRecord {
+  id         String @id @default(cuid())
+  clientUuid String @unique
+
+  workSessionId String?
+  workerId      String
+  houseId       String
+  lotId         String
+
+  workDate    DateTime     @db.Date
+  harvestedAt DateTime
+  quantity    Float // 入力値（作物の主単位）
+  unit        Unit
+  /// kg 換算値。Crop.unitToKg で算出。
+  quantityKg  Float
+  grade       HarvestGrade @default(A)
+  /// コンテナ・ケース数（現場での実数え）
+  containers  Int?
+  note        String?
+
+  syncedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workSession WorkSession?   @relation(fields: [workSessionId], references: [id], onDelete: SetNull)
+  worker      Worker         @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  house       House          @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  lot         CultivationLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+
+  @@index([workDate, workerId])
+  @@index([workDate, houseId])
+  @@index([lotId, workDate])
+  @@index([workDate, grade])
+  @@map("harvest_records")
+}
+
+/// 農薬・肥料使用履歴。GAP監査・出荷トレースの根拠となる。
+model MaterialUsage {
+  id         String @id @default(cuid())
+  clientUuid String @unique
+
+  workSessionId String?
+  materialId    String
+  workerId      String
+  houseId       String
+  lotId         String?
+  taskTypeId    String?
+
+  workDate  DateTime @db.Date
+  appliedAt DateTime
+  amount    Float
+  unit      Unit
+  /// 希釈倍率（農薬）
+  dilution  Int?
+  /// 散布面積(㎡)
+  areaM2    Float?
+  weather   String?
+  /// 散布時に着用した保護具（GAP要件）
+  ppe       String?
+  note      String?
+
+  syncedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workSession WorkSession?    @relation(fields: [workSessionId], references: [id], onDelete: SetNull)
+  material    Material        @relation(fields: [materialId], references: [id])
+  worker      Worker          @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  house       House           @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  lot         CultivationLot? @relation(fields: [lotId], references: [id])
+  taskType    TaskType?       @relation(fields: [taskTypeId], references: [id])
+
+  @@index([workDate, houseId])
+  @@index([lotId, appliedAt])
+  @@index([materialId, appliedAt])
+  @@map("material_usages")
+}
+
+/// 品質問題。責任の自動確定はしない — 管理者が判断するための材料を貯める。
+model QualityIssue {
+  id         String @id @default(cuid())
+  clientUuid String @unique
+
+  houseId       String
+  lotId         String?
+  workSessionId String?
+  reportedById  String
+
+  workDate    DateTime      @db.Date
+  occurredAt  DateTime
+  category    String // 虫害 / 病害 / 変色 / 異物 / 規格外 / その他
+  severity    IssueSeverity @default(MEDIUM)
+  description String
+  /// 影響数量（任意）
+  affectedQty Float?
+  unit        Unit?
+
+  status     IssueStatus @default(OPEN)
+  resolution String?
+  resolvedAt DateTime?
+
+  syncedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  house       House           @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  lot         CultivationLot? @relation(fields: [lotId], references: [id])
+  workSession WorkSession?    @relation(fields: [workSessionId], references: [id], onDelete: SetNull)
+  reportedBy  Worker          @relation("IssueReporter", fields: [reportedById], references: [id])
+  photos      Photo[]
+
+  @@index([houseId, occurredAt])
+  @@index([status, severity])
+  @@index([workDate])
+  @@map("quality_issues")
+}
+
+/// 写真。収穫後・品質・生育記録。ハウスカルテに時系列で並ぶ。
+model Photo {
+  id         String @id @default(cuid())
+  clientUuid String @unique
+
+  kind           PhotoKind @default(OTHER)
+  storageKey     String // storage driver 上のキー
+  width          Int?
+  height         Int?
+  bytes          Int?
+  takenAt        DateTime
+  workDate       DateTime  @db.Date
+  caption        String?
+
+  houseId        String?
+  lotId          String?
+  workSessionId  String?
+  qualityIssueId String?
+  workerId       String?
+
+  syncedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  house        House?          @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  lot          CultivationLot? @relation(fields: [lotId], references: [id])
+  workSession  WorkSession?    @relation(fields: [workSessionId], references: [id], onDelete: SetNull)
+  qualityIssue QualityIssue?   @relation(fields: [qualityIssueId], references: [id], onDelete: Cascade)
+  worker       Worker?         @relation(fields: [workerId], references: [id])
+
+  @@index([houseId, takenAt])
+  @@index([lotId, takenAt])
+  @@index([kind, takenAt])
+  @@map("photos")
+}
+
+/// 月次棚卸。理論在庫と実棚差異を残す。
+model InventoryCount {
+  id     String @id @default(cuid())
+  period String // "2026-08"
+
+  materialId  String
+  countedById String
+
+  systemQty  Float // 棚卸時点の理論在庫
+  countedQty Float // 実棚数
+  diffQty    Float // countedQty - systemQty
+  unitCostJpy Int?
+  note       String?
+  countedAt  DateTime @default(now())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  material  Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  countedBy Worker   @relation(fields: [countedById], references: [id])
+
+  @@unique([period, materialId])
+  @@index([period])
+  @@map("inventory_counts")
+}
+
+/// 監査ログ。GAP／内部統制向けに master data の変更と代理入力を記録する。
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String // "session.edit" / "worker.create" ...
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  actor Worker? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
