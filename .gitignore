@@ -15,3 +15,6 @@ tsconfig.tsbuildinfo
 
 # Production secrets — never committed.
 .env*.local
+
+# Build residue from scripts/md2docx.py
+docs/requirements/.diagram-*.png
