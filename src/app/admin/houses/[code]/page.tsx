@@ -272,7 +272,10 @@ export default async function HouseKartePage({
                 )}
                 <span className="text-muted">{fullStampJst(w.appliedAt)} 散布</span>
                 <span className="text-muted">収穫前 {w.preHarvestDays} 日</span>
-                <span className="ml-auto font-bold tabular-nums text-amber-800">
+                {/* The shipping date is the answer this row exists for, so on a
+                    phone it takes its own full-width line rather than being
+                    squeezed against the label. */}
+                <span className="w-full font-bold tabular-nums text-amber-800 sm:ml-auto sm:w-auto">
                   出荷可能 {w.safeFrom.toISOString().slice(0, 10)}（あと {w.daysRemaining} 日）
                 </span>
               </li>
@@ -281,7 +284,10 @@ export default async function HouseKartePage({
         </section>
       )}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+      {/* Same six-span row as the dashboard, and the same reason for the middle
+          step: at exactly 1024 a straight jump to six columns gives 150px
+          tiles and wraps the duration figures. */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         <StatTile
           lead
           label="収穫（60日）"
@@ -322,12 +328,22 @@ export default async function HouseKartePage({
           <div className="no-scrollbar flex gap-4 overflow-x-auto p-gutter">
             {photos.map((p) => (
               <figure key={p.id} className="shrink-0">
-                {/* Auth-gated route handler, so a plain <img> — not next/image. */}
+                {/* Auth-gated route handler, so a plain <img> — not next/image.
+                    `w` asks the photo route for a thumbnail derivative: the
+                    stored objects are 1600px-edge JPEGs at ~200–400KB each, so
+                    a full strip of 24 moves ~7MB to paint a row of 128px
+                    squares. The route currently ignores the parameter and
+                    still returns the original — serving the derivative is a
+                    change inside /api/photos/[id], which this pass does not
+                    own — but the request side is correct from here on. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={`/api/photos/${p.id}`}
+                  src={`/api/photos/${p.id}?w=256`}
                   alt={p.caption ?? `${house.code} ${stampJst(p.takenAt)}`}
-                  className="h-32 w-32 rounded-xl border border-line object-cover"
+                  className="h-28 w-28 rounded-xl border border-line object-cover sm:h-32 sm:w-32"
+                  width={256}
+                  height={256}
+                  decoding="async"
                   loading="lazy"
                 />
                 <figcaption className="mt-2 text-center text-xs tabular-nums text-muted">
@@ -393,14 +409,20 @@ export default async function HouseKartePage({
 
                   <ol>
                     {g.events.map((e, i) => (
+                      // At 375 this row has ~311px to divide between a 40px
+                      // puck, the text and the clock. Tightening the gutters
+                      // below `sm` buys the detail line ~30px, which is the
+                      // difference between "2.00 L · 1000倍 · 登録..." reading
+                      // as a sentence and reading as a column of fragments.
                       <li
                         key={`${g.key}-${i}`}
-                        className="relative flex items-start gap-4 px-4 py-3 transition-colors duration-150 ease-out hover:bg-earth-50"
+                        className="relative flex items-start gap-3 px-3 py-3 transition-colors duration-150 ease-out hover:bg-earth-50 sm:gap-4 sm:px-4"
                       >
-                        {/* Continuous rail behind the pucks — one thread per day. */}
+                        {/* Continuous rail behind the pucks — one thread per
+                            day. Centred on the puck, so it follows the gutter. */}
                         <span
                           aria-hidden
-                          className="absolute inset-y-0 left-[2.25rem] w-px bg-line"
+                          className="absolute inset-y-0 left-8 w-px bg-line sm:left-[2.25rem]"
                         />
                         <span
                           aria-hidden
@@ -420,7 +442,7 @@ export default async function HouseKartePage({
                             {e.kind === "work" && (
                               <span
                                 aria-hidden
-                                className="h-2 w-2 rounded-full"
+                                className="h-2 w-2 shrink-0 rounded-full"
                                 style={{ background: e.color }}
                               />
                             )}
@@ -430,7 +452,7 @@ export default async function HouseKartePage({
                         </div>
 
                         <time
-                          className="shrink-0 pt-0.5 text-sm font-bold tabular-nums text-muted"
+                          className="shrink-0 pt-0.5 text-xs font-bold tabular-nums text-muted sm:text-sm"
                           dateTime={e.at.toISOString()}
                         >
                           {clockJst(e.at)}

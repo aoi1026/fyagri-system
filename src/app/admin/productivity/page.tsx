@@ -14,6 +14,11 @@ import {
   EmptyState,
   PageHeader,
   FIELD_CONTROL,
+  LINK_ROW,
+  STICKY_CELL,
+  STICKY_HEAD,
+  dataInk,
+  dataFill,
 } from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
@@ -113,7 +118,7 @@ export default async function ProductivityPage({
         title="生産性"
         sub="作物ごとの収穫効率。順位ではなく、中央値との差で読みます。"
         actions={
-          <form className="flex shrink-0 items-center gap-2">
+          <form className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <label className="sr-only" htmlFor="prod-period">
               対象月
             </label>
@@ -122,10 +127,10 @@ export default async function ProductivityPage({
               type="month"
               name="period"
               defaultValue={period}
-              className={`${FIELD_CONTROL} w-44 tabular-nums`}
+              className={`${FIELD_CONTROL} min-w-0 flex-1 tabular-nums sm:w-44 sm:flex-none`}
             />
             {cropId && <input type="hidden" name="crop" value={cropId} />}
-            <button type="submit" className="btn-admin-primary whitespace-nowrap">
+            <button type="submit" className="btn-admin-primary shrink-0 whitespace-nowrap">
               表示
             </button>
           </form>
@@ -141,14 +146,20 @@ export default async function ProductivityPage({
           />
         </section>
       ) : (
-        // The crop count is data, not layout: auto-fit keeps five crops on one
-        // even row instead of stranding the fifth tile on a line of its own.
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">
+        // The crop count is data, not layout, so no fixed column count can be
+        // right: five 220px auto-fit tracks needed ~1210px, which meant the
+        // whole 1024–1270 band laid out four and stranded 大葉 alone on a
+        // quarter-width second row — the exact outcome the old comment claimed
+        // to prevent. A wrapping flex line with a 176px basis fits five from
+        // ~1000px up, and where it cannot, the leftover tiles GROW to fill
+        // their row instead of leaving a hole. Peers, at every width.
+        <div className="flex flex-wrap gap-4">
           {/* Crops are peers here — no lead tile, because "which crop matters
               most" is a question this screen has no business answering. */}
           {farmNow.map((c) => (
             <StatTile
               key={c.cropId}
+              span="min-w-0 grow basis-[calc(50%-0.5rem)] sm:basis-44"
               label={`${c.cropName} 農場平均`}
               value={fmtNum(c.rate)}
               unit={`${unitLabel(c.unit)}/h`}
@@ -164,10 +175,14 @@ export default async function ProductivityPage({
       )}
 
       {/* Crop switcher. The selected crop keeps its own colour so the table's
-          rate column below reads as the same series. */}
+          rate column below reads as the same series — but as a TINT with
+          ink-mixed text, not white on the raw hex: white on ベビーリーフ
+          #65a30d measures 3.09:1 at 14px/700. Same recipe as Badge, so a crop
+          is one colour across the console. The raw hex survives on the dot,
+          which is a shape cue rather than something to read. */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-bold uppercase tracking-wide text-muted">作物</span>
-        <div className="flex flex-wrap gap-1 rounded-xl border border-line bg-white p-1 shadow-raised">
+        <div className="no-scrollbar flex max-w-full gap-1 overflow-x-auto overscroll-x-contain rounded-xl border border-line bg-white p-1 shadow-raised">
           {crops.map((c) => {
             const active = c.id === cropId;
             return (
@@ -175,18 +190,18 @@ export default async function ProductivityPage({
                 key={c.id}
                 href={`/admin/productivity?period=${period}&crop=${c.id}`}
                 aria-current={active ? "page" : undefined}
-                className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3 text-sm font-bold transition duration-150 ease-out ${
-                  active ? "text-white shadow-raised" : "text-muted hover:bg-earth-100 hover:text-ink"
+                className={`inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-bold transition duration-150 ease-out pointer-coarse:min-h-11 ${
+                  active
+                    ? "shadow-raised"
+                    : "border-transparent text-muted hover:bg-earth-100 hover:text-ink"
                 }`}
-                style={active ? { background: c.color } : undefined}
+                style={active ? dataFill(c.color) : undefined}
               >
-                {!active && (
-                  <span
-                    aria-hidden
-                    className="h-2 w-2 rounded-full"
-                    style={{ background: c.color }}
-                  />
-                )}
+                <span
+                  aria-hidden
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ background: c.color }}
+                />
                 {c.name}
               </Link>
             );
@@ -214,7 +229,12 @@ export default async function ProductivityPage({
           <table className="admin-table">
             <thead>
               <tr>
-                <th className="admin-th">作業者</th>
+                {/* Six columns / 672px in a 326px shell: wide, but every
+                    column is a short scalar, so this table keeps its scroll
+                    container and freezes the one column that says whose row
+                    it is. 分布内の位置 — the point of the table — is last, and
+                    reading it used to mean losing the name. */}
+                <th className={`admin-th ${STICKY_HEAD}`}>作業者</th>
                 <th className="admin-th admin-th-num">収穫量</th>
                 <th className="admin-th admin-th-num">作業時間</th>
                 <th className="admin-th admin-th-num">効率</th>
@@ -239,10 +259,10 @@ export default async function ProductivityPage({
                     : null;
                 return (
                   <tr key={r.workerId}>
-                    <td className="admin-td">
+                    <td className={`admin-td ${STICKY_CELL}`}>
                       <Link
                         href={`/admin/workers/${r.workerId}?period=${period}`}
-                        className="link"
+                        className={LINK_ROW}
                       >
                         {r.name}
                       </Link>
@@ -255,9 +275,12 @@ export default async function ProductivityPage({
                     <td className="admin-td admin-td-num text-muted">
                       {fmtNum(r.minutes / 60, 1)} h
                     </td>
+                    {/* 17px/900 is NOT "large text" (that needs 18.66px bold),
+                        so the raw crop hex here was 3.09:1 for ベビーリーフ.
+                        Ink-mixed: same series, readable figure. */}
                     <td
                       className="admin-td admin-td-num text-base font-black"
-                      style={{ color: r.color }}
+                      style={{ color: dataInk(r.color) }}
                     >
                       {fmtNum(r.rate)}
                     </td>

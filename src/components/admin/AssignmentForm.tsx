@@ -38,7 +38,13 @@ export function AssignmentForm({
   const invalid = Boolean(state.error);
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    // The plan page only turns this into a 360px sidebar at xl. Between 640 and
+    // 1279 it inherits the full content width, and a single-column form was
+    // rendering 943px selects stacked one per row at 1024 — a metre of screen
+    // for three fields, with the eye travelling the whole width back to the
+    // next label. Two columns in that band, one column once it is the sidebar
+    // it was written for.
+    <form action={action} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
       <input type="hidden" name="workDate" value={dateKey} />
 
       <div>
@@ -126,7 +132,7 @@ export function AssignmentForm({
         </select>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-2 gap-4 sm:col-span-2 xl:col-span-1">
         <div>
           <label className={FIELD_LABEL} htmlFor="af-min">
             予定時間
@@ -164,7 +170,7 @@ export function AssignmentForm({
 
       {/* Result of the last submit. Live region so a screen reader hears it
           without the focus moving off the submit button. */}
-      <div aria-live="polite">
+      <div aria-live="polite" className="sm:col-span-2 xl:col-span-1">
         {state.error && (
           <p className="error-field">
             <span aria-hidden>⚠️</span>
@@ -179,7 +185,11 @@ export function AssignmentForm({
         )}
       </div>
 
-      <button type="submit" disabled={pending} className="btn-admin-primary w-full py-3">
+      <button
+        type="submit"
+        disabled={pending}
+        className="btn-admin-primary min-h-12 w-full py-3 sm:col-span-2 xl:col-span-1"
+      >
         {pending ? "登録中…" : "配員を追加"}
       </button>
     </form>

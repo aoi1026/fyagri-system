@@ -11,6 +11,10 @@ import {
   EmptyRow,
   EmptyState,
   Badge,
+  LINK,
+  LINK_ROW,
+  STICKY_CELL,
+  STICKY_HEAD,
 } from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
@@ -18,9 +22,12 @@ export const dynamic = "force-dynamic";
 /** Operating picture for today: who is out, where, and what has come in. */
 export default async function AdminDashboard() {
   const today = workDateKey();
-  const summary = await dailySummary(today);
 
-  const [live, recentIssues, laggingSync] = await Promise.all([
+  // One wave, not two. Nothing below consumes `summary`, so awaiting it first
+  // only bought an extra serial round trip to Postgres — invisible on a local
+  // socket, 2–10ms per wave against a managed instance in another AZ.
+  const [summary, live, recentIssues, laggingSync] = await Promise.all([
+    dailySummary(today),
     db.workSession.findMany({
       where: { workDate: workDate(), status: "ACTIVE" },
       orderBy: { startedAt: "asc" },
@@ -69,8 +76,12 @@ export default async function AdminDashboard() {
 
       {/* One lead tile, then supporting figures. The manager's first question in
           the morning is "who is out right now", so that number is the one that
-          reads from across the office. */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+          reads from across the office.
+          Six spans (lead counts double) divide by 2, 3 and 6, so the row closes
+          at every step. The middle step matters: jumping straight to six at
+          1024 — iPad Pro portrait exactly — gave 150px tiles and wrapped
+          「189時間27分」 onto two lines. */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         <StatTile
           lead
           label="稼働中の作業者"
@@ -120,7 +131,11 @@ export default async function AdminDashboard() {
           <table className="admin-table">
             <thead>
               <tr>
-                <th className="admin-th">作業者</th>
+                {/* Six columns / 547px in a 326px shell: contained, but the
+                    name is the first column and 経過 is the last, so the two
+                    things read together are at opposite ends of the scroll.
+                    Freeze the name. */}
+                <th className={`admin-th ${STICKY_HEAD}`}>作業者</th>
                 <th className="admin-th">ハウス</th>
                 <th className="admin-th">作物</th>
                 <th className="admin-th">作業</th>
@@ -144,9 +159,11 @@ export default async function AdminDashboard() {
               )}
               {live.map((s) => (
                 <tr key={s.id}>
-                  <td className="admin-td font-bold">{s.worker.displayName || s.worker.name}</td>
+                  <td className={`admin-td ${STICKY_CELL} font-bold`}>
+                    {s.worker.displayName || s.worker.name}
+                  </td>
                   <td className="admin-td">
-                    <Link href={`/admin/houses/${s.house.code}`} className="link">
+                    <Link href={`/admin/houses/${s.house.code}`} className={LINK_ROW}>
                       {s.house.code}
                     </Link>
                   </td>
@@ -257,7 +274,7 @@ export default async function AdminDashboard() {
                     >
                       {q.category}
                     </Badge>
-                    <Link href={`/admin/houses/${q.house.code}`} className="link text-sm">
+                    <Link href={`/admin/houses/${q.house.code}`} className={`${LINK} text-sm`}>
                       {q.house.code}
                     </Link>
                     <span className="text-xs text-muted">{q.reportedBy.name}</span>
