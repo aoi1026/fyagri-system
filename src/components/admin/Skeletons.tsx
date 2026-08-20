@@ -22,13 +22,32 @@ export function HeaderSkeleton({ withFilter = true }: { withFilter?: boolean }) 
   );
 }
 
-export function TilesSkeleton({ count = 4, lead = true }: { count?: number; lead?: boolean }) {
+/**
+ * A stat row's shape.
+ *
+ * `grid` and `leadSpan` are passed in rather than fixed here because the row's
+ * column count is what makes its spans close: a five-tile row (six spans) and a
+ * four-tile row (five spans) need different ladders, and a skeleton that
+ * disagrees with the page it is standing in for makes the layout jump at the
+ * exact moment the data lands.
+ */
+export function TilesSkeleton({
+  count = 4,
+  lead = true,
+  grid = "grid-cols-2 md:grid-cols-4 lg:grid-cols-5",
+  leadSpan = "md:col-span-1 lg:col-span-2",
+}: {
+  count?: number;
+  lead?: boolean;
+  grid?: string;
+  leadSpan?: string;
+}) {
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
+    <div className={`grid gap-4 ${grid}`}>
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className={`admin-card flex flex-col gap-2 ${lead && i === 0 ? "col-span-2 p-6" : "p-4"}`}
+          className={`admin-card flex flex-col gap-2 ${lead && i === 0 ? `${leadSpan} p-6` : "p-4"}`}
         >
           <span className="skeleton-line w-24" />
           <span className={`skeleton ${lead && i === 0 ? "h-10 w-36" : "h-8 w-28"}`} />
@@ -90,17 +109,21 @@ export function PageSkeleton({
   rows = 8,
   cols = 6,
   withFilter = true,
+  grid,
+  leadSpan,
 }: {
   tiles?: number;
   rows?: number;
   cols?: number;
   withFilter?: boolean;
+  grid?: string;
+  leadSpan?: string;
 }) {
   return (
     <div className="flex flex-col gap-section" aria-busy="true" aria-live="polite">
       <span className="sr-only">読み込み中</span>
       <HeaderSkeleton withFilter={withFilter} />
-      <TilesSkeleton count={tiles} />
+      <TilesSkeleton count={tiles} grid={grid} leadSpan={leadSpan} />
       <TableSkeleton rows={rows} cols={cols} />
     </div>
   );

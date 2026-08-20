@@ -10,8 +10,15 @@ import {
   TableShell,
   Badge,
   EmptyRow,
+  EmptyState,
   PageHeader,
+  CardList,
+  CardItem,
+  CardFigures,
+  WideOnly,
   FIELD_CONTROL,
+  LINK,
+  LINK_ROW,
 } from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
@@ -85,7 +92,7 @@ export default async function WorkersPage({
         title="作業者"
         sub={`${period} の稼働実績`}
         actions={
-          <form className="flex shrink-0 items-center gap-2">
+          <form className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <label className="sr-only" htmlFor="wk-period">
               対象月
             </label>
@@ -94,18 +101,21 @@ export default async function WorkersPage({
               type="month"
               name="period"
               defaultValue={period}
-              className={`${FIELD_CONTROL} w-44 tabular-nums`}
+              className={`${FIELD_CONTROL} min-w-0 flex-1 tabular-nums sm:w-44 sm:flex-none`}
             />
-            <button type="submit" className="btn-admin-primary whitespace-nowrap">
+            <button type="submit" className="btn-admin-primary shrink-0 whitespace-nowrap">
               表示
             </button>
           </form>
         }
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      {/* 5 spans only close in a 5-column row — see the note on the same shape
+          in inventory/page.tsx. */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-5">
         <StatTile
           lead
+          span="md:col-span-1 lg:col-span-2"
           label="稼働した作業者"
           value={activeCount}
           unit="名"
@@ -126,6 +136,58 @@ export default async function WorkersPage({
       </div>
 
       <SectionCard title="一覧" count={rows.length} sub="社員番号順">
+        {/* Ten columns, 993px in a 326px shell. 総工数 and 労務費 sit at x=820
+            and x=926, and 氏名 (x=98–243) is long gone before you reach them —
+            which makes a monthly labour-cost figure anonymous on a phone. The
+            card keeps the name attached to the money. */}
+        {rows.length === 0 ? (
+          <div className="md:hidden">
+            <EmptyState
+              icon="👤"
+              title="有効な作業者がいません"
+              text="作業者を登録すると、月ごとの稼働日数・工数・労務費がここに集計されます。"
+            />
+          </div>
+        ) : (
+          <CardList>
+            {rows.map((r) => (
+              <CardItem key={r.id}>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Link
+                    href={`/admin/workers/${r.id}?period=${period}`}
+                    className={`${LINK} text-base`}
+                  >
+                    {r.displayName || r.name}
+                  </Link>
+                  <span className="font-mono text-xs text-muted">{r.employeeCode}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                  <Badge tone={r.employment === "FULL_TIME" ? "brand" : "earth"}>
+                    {EMPLOYMENT_LABEL[r.employment] ?? r.employment}
+                  </Badge>
+                  <span>{ROLE_LABEL[r.role as keyof typeof ROLE_LABEL]}</span>
+                  <span>{LANG_LABEL[r.lang] ?? r.lang}</span>
+                </div>
+                <CardFigures
+                  items={[
+                    { label: "総工数", value: r.minutes > 0 ? formatDuration(r.minutes) : "—" },
+                    {
+                      label: "労務費",
+                      value: r.hourlyCostJpy
+                        ? fmtJpy(Math.round((r.hourlyCostJpy * r.minutes) / 60))
+                        : "—",
+                    },
+                  ]}
+                />
+                <p className="text-xs tabular-nums text-muted">
+                  稼働 {r.days} 日 · 作業 {r.sessions} 件 · 担当ハウス {r.houses} 棟
+                </p>
+              </CardItem>
+            ))}
+          </CardList>
+        )}
+
+        <WideOnly>
         <TableShell sticky={rows.length > 12}>
           <table className="admin-table">
             <thead>
@@ -155,7 +217,7 @@ export default async function WorkersPage({
                 <tr key={r.id}>
                   <td className="admin-td font-mono text-xs">{r.employeeCode}</td>
                   <td className="admin-td">
-                    <Link href={`/admin/workers/${r.id}?period=${period}`} className="link">
+                    <Link href={`/admin/workers/${r.id}?period=${period}`} className={LINK_ROW}>
                       {r.displayName || r.name}
                     </Link>
                   </td>
@@ -180,6 +242,7 @@ export default async function WorkersPage({
             </tbody>
           </table>
         </TableShell>
+        </WideOnly>
       </SectionCard>
     </div>
   );

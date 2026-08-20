@@ -16,6 +16,10 @@ const ITEMS = [
   { href: "/admin/qr", label: "QR発行" },
 ];
 
+/** Width of the edge fade, in px. Kept in one place because the scroll maths
+ *  below has to keep the active tab out from under it. */
+const FADE = 32;
+
 /**
  * Section tabs.
  *
@@ -50,8 +54,27 @@ export function AdminNav() {
 
   // Landing on /admin/inventory from a link should not leave the manager
   // staring at a strip scrolled to "ダッシュボード".
+  //
+  // NOT scrollIntoView({ inline: "nearest" }): the minimum scroll parks the
+  // active tab flush against the scroller's edge, which is exactly where the
+  // 32px white fade is painted — 「棚卸」 arrived bleached to near-white under
+  // its own affordance. Scroll it clear of both fades instead, and centre it
+  // when there is room, so the tab the manager is on is never the faintest
+  // thing in the strip.
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const el = scroller.current;
+    const tab = activeRef.current;
+    if (!el || !tab) return;
+    const max = el.scrollWidth - el.clientWidth;
+    if (max > 0) {
+      const centred = tab.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2;
+      const minVisible = tab.offsetLeft + tab.offsetWidth + FADE - el.clientWidth;
+      const maxVisible = tab.offsetLeft - FADE;
+      // Clamp the centred position into the band where the tab clears both
+      // fades, then into the scroller's own range.
+      const target = Math.min(Math.max(centred, minVisible), maxVisible);
+      el.scrollLeft = Math.min(Math.max(target, 0), max);
+    }
     measure();
   }, [pathname, measure]);
 
@@ -84,19 +107,25 @@ export function AdminNav() {
       </div>
 
       {/* Scroll affordance: the strip's live edges fade, so an overflowing nav
-          never looks like a complete one. */}
+          never looks like a complete one. A white-on-white fade is easy to miss
+          on a phone, so each live edge also carries a chevron — the overflow is
+          then stated, not implied. */}
       <span
         aria-hidden
-        className={`pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-white to-transparent transition-opacity duration-150 ease-out ${
+        className={`pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-start bg-gradient-to-r from-white via-white/85 to-transparent text-sm font-black text-faint transition-opacity duration-150 ease-out ${
           edges.left ? "opacity-100" : "opacity-0"
         }`}
-      />
+      >
+        ‹
+      </span>
       <span
         aria-hidden
-        className={`pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent transition-opacity duration-150 ease-out ${
+        className={`pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end bg-gradient-to-l from-white via-white/85 to-transparent text-sm font-black text-faint transition-opacity duration-150 ease-out ${
           edges.right ? "opacity-100" : "opacity-0"
         }`}
-      />
+      >
+        ›
+      </span>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   SegGroup,
   SegLink,
   FIELD_CONTROL,
+  LINK,
 } from "@/components/admin/ui";
 import { resolveIssue } from "./actions";
 
@@ -89,8 +90,11 @@ export default async function QualityPage({
       />
 
       {/* Four columns for three tiles: the lead spans two, so the row still
-          closes cleanly instead of wrapping the last tile onto its own line. */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          closes cleanly instead of wrapping the last tile onto its own line.
+          Four spans divide evenly by two as well, so the phone row closes too;
+          the tablet step is `md` rather than `lg` so 768–1023 is not two
+          columns of a full-width tile. */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <StatTile
           lead
           label="重大（未対応）"
@@ -155,7 +159,7 @@ export default async function QualityPage({
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={SEVERITY_TONE[q.severity]}>{SEVERITY_LABEL[q.severity]}</Badge>
                       <span className="font-black">{q.category}</span>
-                      <Link href={`/admin/houses/${q.house.code}`} className="link">
+                      <Link href={`/admin/houses/${q.house.code}`} className={LINK}>
                         {q.house.code}
                       </Link>
                       {q.lot && <Badge tone={q.lot.crop.color}>{q.lot.crop.name}</Badge>}
@@ -184,10 +188,21 @@ export default async function QualityPage({
                     </p>
                   </div>
 
-                  <div className="flex shrink-0 flex-col items-end gap-2">
+                  {/* The resolve control used to be a `shrink-0` column
+                      holding a 192px input and a button on one line — ~310px
+                      that could not give, inside a card that is
+                      `overflow-hidden`. At 375 the last 32px of 「対応済にす
+                      る」 and the whole right edge of the 未対応 badge were cut
+                      off by the card, not scrolled. Below `md` it drops to full
+                      width under the description and stacks; from `md` up it
+                      returns to the right-hand column it was designed as. */}
+                  <div className="flex w-full min-w-0 flex-col items-start gap-2 md:w-auto md:shrink-0 md:items-end">
                     <Badge tone={open ? "amber" : "brand"}>{STATUS_LABEL[q.status] ?? q.status}</Badge>
                     {open && (
-                      <form action={resolveIssue} className="flex items-center gap-2">
+                      <form
+                        action={resolveIssue}
+                        className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center"
+                      >
                         <input type="hidden" name="id" value={q.id} />
                         <label className="sr-only" htmlFor={`res-${q.id}`}>
                           対応内容
@@ -196,15 +211,22 @@ export default async function QualityPage({
                           id={`res-${q.id}`}
                           name="resolution"
                           placeholder="対応内容"
-                          className={`${FIELD_CONTROL} w-48`}
+                          // 44px on both, at every width: this is the control
+                          // that closes a quality issue, and the console is
+                          // opened on a tablet in the packing shed as often as
+                          // on the office desk.
+                          className={`${FIELD_CONTROL} min-h-11 min-w-0 md:w-48`}
                         />
-                        <button type="submit" className="btn-admin-primary whitespace-nowrap">
+                        <button
+                          type="submit"
+                          className="btn-admin-primary min-h-11 w-full whitespace-nowrap md:w-auto"
+                        >
                           対応済にする
                         </button>
                       </form>
                     )}
                     {!open && q.resolution && (
-                      <p className="max-w-xs text-right text-xs text-muted">{q.resolution}</p>
+                      <p className="text-xs text-muted md:max-w-xs md:text-right">{q.resolution}</p>
                     )}
                   </div>
                 </li>

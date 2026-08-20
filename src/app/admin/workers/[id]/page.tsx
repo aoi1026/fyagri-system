@@ -14,6 +14,7 @@ import {
   EmptyState,
   PageHeader,
   FIELD_CONTROL,
+  LINK_ROW,
 } from "@/components/admin/ui";
 import { RateBand } from "@/components/charts/RateBand";
 import { Sparkline } from "@/components/charts/Sparkline";
@@ -40,10 +41,11 @@ export default async function WorkerDetailPage({
   const period = sp.period && /^\d{4}-\d{2}$/.test(sp.period) ? sp.period : periodKey();
   const { from, to } = periodBounds(period);
 
-  const worker = await db.worker.findUnique({ where: { id } });
-  if (!worker) notFound();
-
-  const [lines, taskMix, recent] = await Promise.all([
+  // One wave. `worker` fed none of the queries below — they all key off `id`
+  // from params — and the task-type lookup was a fourth serial round trip for
+  // a table with eleven rows in it, so it is fetched whole and filtered here.
+  const [worker, lines, taskMix, recent, allTaskTypes] = await Promise.all([
+    db.worker.findUnique({ where: { id } }),
     workerProductivity(id, period, { trendDays: 30 }),
     db.workSession.groupBy({
       by: ["taskTypeId"],
@@ -63,16 +65,14 @@ export default async function WorkerDetailPage({
         house: { select: { code: true } },
         taskType: { select: { name: true, icon: true, color: true } },
         lot: { select: { crop: { select: { name: true, color: true } } } },
-        harvestRecords: { select: { quantity: true, unit: true } },
+        harvestRecords: { select: { quantity: true, quantityKg: true, unit: true } },
       },
     }),
+    db.taskType.findMany({ select: { id: true, name: true, icon: true, color: true } }),
   ]);
+  if (!worker) notFound();
 
-  const taskTypes = await db.taskType.findMany({
-    where: { id: { in: taskMix.map((t) => t.taskTypeId) } },
-    select: { id: true, name: true, icon: true, color: true },
-  });
-  const taskById = new Map(taskTypes.map((t) => [t.id, t]));
+  const taskById = new Map(allTaskTypes.map((t) => [t.id, t]));
   const totalMin = taskMix.reduce((a, t) => a + (t._sum.durationMin ?? 0), 0);
   const sortedMix = [...taskMix].sort(
     (a, b) => (b._sum.durationMin ?? 0) - (a._sum.durationMin ?? 0),
@@ -103,7 +103,7 @@ export default async function WorkerDetailPage({
           </span>
         }
         actions={
-          <form className="flex shrink-0 items-center gap-2">
+          <form className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <label className="sr-only" htmlFor="wd-period">
               対象月
             </label>
@@ -112,18 +112,21 @@ export default async function WorkerDetailPage({
               type="month"
               name="period"
               defaultValue={period}
-              className={`${FIELD_CONTROL} w-44 tabular-nums`}
+              className={`${FIELD_CONTROL} min-w-0 flex-1 tabular-nums sm:w-44 sm:flex-none`}
             />
-            <button type="submit" className="btn-admin-primary whitespace-nowrap">
+            <button type="submit" className="btn-admin-primary shrink-0 whitespace-nowrap">
               表示
             </button>
           </form>
         }
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      {/* 5 spans only close in a 5-column row — see the note on the same shape
+          in inventory/page.tsx. */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-5">
         <StatTile
           lead
+          span="md:col-span-1 lg:col-span-2"
           label="総工数"
           value={formatDuration(totalMin)}
           tone="earth"
@@ -237,22 +240,33 @@ export default async function WorkerDetailPage({
                 const min = t._sum.durationMin ?? 0;
                 const pct = totalMin > 0 ? (min / totalMin) * 100 : 0;
                 return (
-                  <li key={t.taskTypeId} className="flex items-center gap-4 px-4 py-3">
-                    <span className="text-xl" aria-hidden>
+                  // 112 + 96 + 48px of fixed columns plus the icon and four
+                  // gutters needed 340px inside a 311px card at 375, and
+                  // SectionCard is `overflow-hidden`, so the percentage was
+                  // being clipped away rather than scrolled. Below `sm` the bar
+                  // takes its own full-width line; from `sm` up `order` puts
+                  // the row back in its designed sequence.
+                  <li
+                    key={t.taskTypeId}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:gap-4"
+                  >
+                    <span className="shrink-0 text-xl" aria-hidden>
                       {tt?.icon}
                     </span>
-                    <span className="w-28 shrink-0 truncate font-bold">{tt?.name}</span>
-                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-earth-100">
+                    <span className="min-w-0 flex-1 truncate font-bold sm:w-28 sm:flex-none">
+                      {tt?.name}
+                    </span>
+                    <span className="shrink-0 text-sm font-bold tabular-nums sm:order-2 sm:w-24 sm:text-right">
+                      {formatDuration(min)}
+                    </span>
+                    <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted sm:order-3 sm:w-12">
+                      {pct.toFixed(0)}%
+                    </span>
+                    <span className="h-2 w-full overflow-hidden rounded-full bg-earth-100 sm:order-1 sm:w-auto sm:flex-1">
                       <span
                         className="block h-2 rounded-full"
                         style={{ width: `${pct}%`, background: tt?.color ?? "var(--color-brand-600)" }}
                       />
-                    </span>
-                    <span className="w-24 shrink-0 text-right text-sm font-bold tabular-nums">
-                      {formatDuration(min)}
-                    </span>
-                    <span className="w-12 shrink-0 text-right text-xs tabular-nums text-muted">
-                      {pct.toFixed(0)}%
                     </span>
                   </li>
                 );
@@ -283,15 +297,26 @@ export default async function WorkerDetailPage({
                   />
                 )}
                 {recent.map((s) => {
-                  const qty = s.harvestRecords.reduce((a, h) => a + h.quantity, 0);
-                  const unit = s.harvestRecords[0]?.unit;
+                  // `unit` is copied per harvest row from that row's crop, so a
+                  // session touching two crops was adding 束 to kg and printing
+                  // the total against whichever unit came back first — a number
+                  // with no physical meaning. Only sum in the native unit when
+                  // every row agrees; otherwise fall back to quantityKg, which
+                  // is stored on every row precisely so a mixed total can be
+                  // computed correctly.
+                  const units = new Set(s.harvestRecords.map((h) => h.unit));
+                  const mixed = units.size > 1;
+                  const qty = mixed
+                    ? s.harvestRecords.reduce((a, h) => a + h.quantityKg, 0)
+                    : s.harvestRecords.reduce((a, h) => a + h.quantity, 0);
+                  const unit = mixed ? "KG" : s.harvestRecords[0]?.unit;
                   return (
                     <tr key={s.id}>
                       <td className="admin-td text-xs tabular-nums text-muted">
                         {stampJst(s.startedAt)}
                       </td>
                       <td className="admin-td">
-                        <Link href={`/admin/houses/${s.house.code}`} className="link">
+                        <Link href={`/admin/houses/${s.house.code}`} className={LINK_ROW}>
                           {s.house.code}
                         </Link>
                       </td>
@@ -305,7 +330,7 @@ export default async function WorkerDetailPage({
                       <td className="admin-td admin-td-num font-bold">
                         {qty > 0 ? (
                           <>
-                            {fmtNum(qty, 0)}
+                            {fmtNum(qty, mixed ? 1 : 0)}
                             <span className="ml-1 text-xs font-normal text-muted">
                               {unitLabel(unit)}
                             </span>

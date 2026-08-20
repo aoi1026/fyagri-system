@@ -7,5 +7,14 @@ import { PageSkeleton } from "@/components/admin/Skeletons";
  * previous screen wondering whether the click registered.
  */
 export default function Loading() {
-  return <PageSkeleton tiles={5} rows={8} cols={6} />;
+  return (
+    <PageSkeleton
+      tiles={5}
+      rows={8}
+      cols={6}
+      // Matches the dashboard's six-span row, so nothing shifts on arrival.
+      grid="grid-cols-2 md:grid-cols-3 xl:grid-cols-6"
+      leadSpan="col-span-2"
+    />
+  );
 }

@@ -8,9 +8,16 @@ import {
   TableShell,
   Badge,
   EmptyRow,
+  EmptyState,
   PageHeader,
   SegGroup,
   SegLink,
+  CardList,
+  CardItem,
+  CardFigures,
+  WideOnly,
+  LINK,
+  LINK_ROW,
 } from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
@@ -99,9 +106,12 @@ export default async function MaterialsPage({
         }
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      {/* 5 spans only close in a 5-column row — see the note on the same shape
+          in inventory/page.tsx. */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-5">
         <StatTile
           lead
+          span="md:col-span-1 lg:col-span-2"
           label="使用記録"
           value={usages.length}
           unit="件"
@@ -130,6 +140,70 @@ export default async function MaterialsPage({
       </div>
 
       <SectionCard title="使用履歴" count={usages.length} sub="散布の新しい順">
+        {/* Eight columns, 1125px in a 326px shell — the widest table in the
+            console. The audit-relevant fields (who sprayed, what PPE, what
+            weather) sit past x=825, and by the time you have dragged there the
+            date and the product name are both gone. Since the whole point of
+            this screen is 「この資材はいつ、どこに、誰が撒いたか」, losing the
+            "いつ" and the "資材" while reading the "誰" defeats it. Phones get
+            one card per application, with all four on the same card. */}
+        {usages.length === 0 ? (
+          <div className="md:hidden">
+            <EmptyState
+              icon="🧪"
+              title="この期間の使用記録はありません"
+              text="散布は現場アプリで記録され、登録番号・希釈倍率・保護具まで自動で残ります。期間を広げると過去の記録が見つかることがあります。"
+              action={
+                days < 365 ? (
+                  <Link href="/admin/materials?days=365" className="btn-admin-primary whitespace-nowrap">
+                    直近365日で見る
+                  </Link>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          <CardList>
+            {usages.map((u) => (
+              <CardItem key={u.id}>
+                <p className="text-xs font-bold tabular-nums text-muted">
+                  {fullStampJst(u.appliedAt)}
+                </p>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-black">{u.material.name}</span>
+                  <Badge tone={typeTone(u.material.type)}>{TYPE_LABEL[u.material.type]}</Badge>
+                </div>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                  <Link href={`/admin/houses/${u.house.code}`} className={LINK}>
+                    {u.house.code}
+                  </Link>
+                  {u.lot && <span className="font-mono text-xs text-muted">{u.lot.lotCode}</span>}
+                  {u.material.registrationNo && (
+                    <span className="font-mono text-xs text-muted">
+                      登録 {u.material.registrationNo}
+                    </span>
+                  )}
+                </p>
+                <CardFigures
+                  items={[
+                    {
+                      label: "使用量",
+                      value: `${fmtNum(u.amount, 2)} ${unitLabel(u.unit)}`,
+                    },
+                    { label: "希釈", value: u.dilution ? `${u.dilution}倍` : "—" },
+                  ]}
+                />
+                <p className="text-xs text-muted">
+                  {u.worker.displayName || u.worker.name}
+                  {[u.ppe, u.weather].filter(Boolean).length > 0 &&
+                    ` · ${[u.ppe, u.weather].filter(Boolean).join(" / ")}`}
+                </p>
+              </CardItem>
+            ))}
+          </CardList>
+        )}
+
+        <WideOnly>
         <TableShell sticky={usages.length > 12}>
           <table className="admin-table">
             <thead>
@@ -173,7 +247,7 @@ export default async function MaterialsPage({
                     {u.material.registrationNo ?? "—"}
                   </td>
                   <td className="admin-td">
-                    <Link href={`/admin/houses/${u.house.code}`} className="link">
+                    <Link href={`/admin/houses/${u.house.code}`} className={LINK_ROW}>
                       {u.house.code}
                     </Link>
                     {u.lot && <span className="ml-2 font-mono text-xs text-muted">{u.lot.lotCode}</span>}
@@ -192,8 +266,13 @@ export default async function MaterialsPage({
             </tbody>
           </table>
         </TableShell>
+        </WideOnly>
       </SectionCard>
 
+      {/* The master table is seven columns / ~720px — wide, but every column is
+          a short scalar and the first two identify the row, so a scroll
+          container is honest here. Only the history table earns a second
+          rendering. */}
       <SectionCard title="資材マスタ" count={materials.length} sub="理論在庫は現場の記録から自動計算">
         <TableShell sticky={materials.length > 12}>
           <table className="admin-table">

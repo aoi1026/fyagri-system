@@ -7,8 +7,11 @@ import {
   StatTile,
   TableShell,
   EmptyRow,
+  EmptyState,
   PageHeader,
+  WideOnly,
   FIELD_CONTROL,
+  LINK,
 } from "@/components/admin/ui";
 import { InventoryRow } from "@/components/admin/InventoryRow";
 
@@ -61,7 +64,9 @@ export default async function InventoryPage({
         title="月次棚卸"
         sub={`${period} · 理論在庫との差異を記録します`}
         actions={
-          <form className="flex shrink-0 items-center gap-2">
+          // The month picker is a fixed 176px control; letting it flex below
+          // `sm` keeps the header off the page's horizontal scroll at 320.
+          <form className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <label className="sr-only" htmlFor="inv-period">
               対象月
             </label>
@@ -70,18 +75,22 @@ export default async function InventoryPage({
               type="month"
               name="period"
               defaultValue={period}
-              className={`${FIELD_CONTROL} w-44 tabular-nums`}
+              className={`${FIELD_CONTROL} min-w-0 flex-1 tabular-nums sm:w-44 sm:flex-none`}
             />
-            <button type="submit" className="btn-admin-primary whitespace-nowrap">
+            <button type="submit" className="btn-admin-primary shrink-0 whitespace-nowrap">
               表示
             </button>
           </form>
         }
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      {/* 1 lead + 3 tiles = 5 spans, which closes in a 5-column row and in
+          nothing else. So the lead only spans two columns where there are five:
+          2x2 on a phone, 4-up on a tablet, 5-up on the desk. */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-5">
         <StatTile
           lead
+          span="md:col-span-1 lg:col-span-2"
           label="棚卸の進捗"
           value={`${counted} / ${materials.length}`}
           unit="品目"
@@ -116,7 +125,7 @@ export default async function InventoryPage({
           unit="品目"
           tone="earth"
           sub={
-            <Link href={`/admin/inventory?period=${previousPeriod(period)}`} className="link">
+            <Link href={`/admin/inventory?period=${previousPeriod(period)}`} className={LINK}>
               {previousPeriod(period)} を見る
             </Link>
           }
@@ -128,6 +137,52 @@ export default async function InventoryPage({
         count={materials.length}
         sub="実棚数を入力すると差異が即座に計算されます"
       >
+        {/* Phone: one card per material, so the name is never separated from
+            the box you type its count into. See InventoryRow's `variant`. */}
+        {materials.length === 0 ? (
+          <div className="md:hidden">
+            <EmptyState
+              icon="📦"
+              title="棚卸の対象資材がありません"
+              text="有効な資材が登録されると、この月の棚卸表がここに並びます。"
+            />
+          </div>
+        ) : (
+          <ul className="divide-y divide-line md:hidden">
+            {materials.map((m) => (
+              <InventoryRow
+                key={m.id}
+                variant="card"
+                period={period}
+                material={{
+                  id: m.id,
+                  name: m.name,
+                  code: m.code,
+                  type: m.type,
+                  unit: m.unit,
+                  unitLabel: unitLabel(m.unit),
+                  stockQty: m.stockQty,
+                  unitCostJpy: m.unitCostJpy,
+                }}
+                existing={
+                  countBy.has(m.id)
+                    ? {
+                        countedQty: countBy.get(m.id)!.countedQty,
+                        systemQty: countBy.get(m.id)!.systemQty,
+                        diffQty: countBy.get(m.id)!.diffQty,
+                        countedBy:
+                          countBy.get(m.id)!.countedBy.displayName ||
+                          countBy.get(m.id)!.countedBy.name,
+                      }
+                    : null
+                }
+                previousDiff={prevBy.get(m.id)?.diffQty ?? null}
+              />
+            ))}
+          </ul>
+        )}
+
+        <WideOnly>
         <TableShell sticky={materials.length > 12}>
           <table className="admin-table">
             <thead>
@@ -186,6 +241,7 @@ export default async function InventoryPage({
             </tbody>
           </table>
         </TableShell>
+        </WideOnly>
       </SectionCard>
 
       <p className="flex items-start gap-2 rounded-xl border border-line bg-earth-50 p-gutter text-xs text-muted">

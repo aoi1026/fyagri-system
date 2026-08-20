@@ -7,7 +7,7 @@ export default function Loading() {
     <div className="flex flex-col gap-section" aria-busy="true" aria-live="polite">
       <span className="sr-only">読み込み中</span>
       <HeaderSkeleton withFilter={false} />
-      <TilesSkeleton count={5} />
+      <TilesSkeleton count={5} grid="grid-cols-2 md:grid-cols-3 xl:grid-cols-6" leadSpan="col-span-2" />
       <ListSkeleton rows={8} />
     </div>
   );

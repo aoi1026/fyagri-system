@@ -10,9 +10,16 @@ import {
   EmptyRow,
   EmptyState,
   PageHeader,
+  CardList,
+  CardItem,
+  CardFigures,
+  WideOnly,
   FIELD_CONTROL,
+  LINK,
+  LINK_ROW,
 } from "@/components/admin/ui";
 import { AssignmentForm } from "@/components/admin/AssignmentForm";
+import { DeleteAssignmentButton } from "@/components/admin/DeleteAssignmentButton";
 import { deleteAssignment } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -110,7 +117,7 @@ export default async function PlanPage({
             <Link href={`/admin/plan?date=${shift(-1)}`} className="btn-admin whitespace-nowrap">
               <span aria-hidden>←</span> 前日
             </Link>
-            <form className="flex shrink-0 items-center gap-2">
+            <form className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
               <label className="sr-only" htmlFor="plan-date">
                 表示する日付
               </label>
@@ -119,9 +126,9 @@ export default async function PlanPage({
                 type="date"
                 name="date"
                 defaultValue={dateKey}
-                className={`${FIELD_CONTROL} w-44 tabular-nums`}
+                className={`${FIELD_CONTROL} min-w-0 flex-1 tabular-nums sm:w-44 sm:flex-none`}
               />
-              <button type="submit" className="btn-admin-primary whitespace-nowrap">
+              <button type="submit" className="btn-admin-primary shrink-0 whitespace-nowrap">
                 表示
               </button>
             </form>
@@ -137,9 +144,12 @@ export default async function PlanPage({
         }
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      {/* 5 spans only close in a 5-column row — see the note on the same shape
+          in inventory/page.tsx. */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-5">
         <StatTile
           lead
+          span="md:col-span-1 lg:col-span-2"
           label="配員済みの作業者"
           value={assignedWorkers}
           unit="名"
@@ -168,6 +178,80 @@ export default async function PlanPage({
 
       <div className="grid items-start gap-block xl:grid-cols-[1fr_360px]">
         <SectionCard title="配員一覧" count={assignments.length}>
+          {/* Eight columns, 811px in a 326px shell. 状態 and the delete action
+              are the last two, so on a phone you can see who is assigned but
+              not whether they are 予定/作業中/完了 — and cancelling one means
+              scrolling ~500px right, where the worker's name is no longer on
+              screen. Deleting an unidentified row is not a thing this screen
+              should be able to do. */}
+          {assignments.length === 0 ? (
+            <div className="md:hidden">
+              <EmptyState
+                icon="🗒"
+                title="この日の配員はまだありません"
+                text="下の「配員を追加」から、作業者・ハウス・作業を選んで割り当てます。前日の計画をコピーする代わりに、1件ずつ確認しながら組めます。"
+              />
+            </div>
+          ) : (
+            <CardList>
+              {assignments.map((a) => {
+                const actual = actualByAssignment.get(a.id) ?? 0;
+                const over = a.plannedMinutes ? actual > a.plannedMinutes * 1.2 : false;
+                const st = STATUS[a.status] ?? { label: a.status, tone: "neutral" };
+                const who = a.worker.displayName || a.worker.name;
+                return (
+                  <CardItem key={a.id}>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-black">{who}</span>
+                      <span className="font-mono text-xs text-muted">{a.worker.employeeCode}</span>
+                      <span className="ml-auto">
+                        <Badge tone={st.tone}>{st.label}</Badge>
+                      </span>
+                    </div>
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                      <Link href={`/admin/houses/${a.house.code}`} className={LINK}>
+                        {a.house.code}
+                      </Link>
+                      {a.lot && <Badge tone={a.lot.crop.color}>{a.lot.crop.name}</Badge>}
+                      <span>
+                        <span className="mr-1" aria-hidden>
+                          {a.taskType.icon}
+                        </span>
+                        {a.taskType.name}
+                      </span>
+                    </p>
+                    <CardFigures
+                      items={[
+                        {
+                          label: "予定",
+                          value: a.plannedMinutes ? formatDuration(a.plannedMinutes) : "—",
+                        },
+                        {
+                          label: "実績",
+                          value: (
+                            <span
+                              className={`flex items-center gap-1 ${over ? "text-berry-700" : ""}`}
+                            >
+                              {actual > 0 ? formatDuration(actual) : "—"}
+                              {over && <Badge tone="amber">超過</Badge>}
+                            </span>
+                          ),
+                        },
+                      ]}
+                    />
+                    {a.status === "PLANNED" && (
+                      <form action={deleteAssignment}>
+                        <input type="hidden" name="id" value={a.id} />
+                        <DeleteAssignmentButton label={`${who} / ${a.house.code}`} />
+                      </form>
+                    )}
+                  </CardItem>
+                );
+              })}
+            </CardList>
+          )}
+
+          <WideOnly>
           <TableShell sticky={assignments.length > 12}>
             <table className="admin-table">
               <thead>
@@ -190,7 +274,8 @@ export default async function PlanPage({
                     colSpan={8}
                     icon="🗒"
                     label="この日の配員はまだありません"
-                    hint="右の「配員を追加」から、作業者・ハウス・作業を選んで割り当てます。前日の計画をコピーする代わりに、1件ずつ確認しながら組めます。"
+                    // Not "右の": the form is a sidebar only from xl up.
+                    hint="「配員を追加」から、作業者・ハウス・作業を選んで割り当てます。前日の計画をコピーする代わりに、1件ずつ確認しながら組めます。"
                   />
                 )}
                 {assignments.map((a) => {
@@ -206,7 +291,7 @@ export default async function PlanPage({
                         </span>
                       </td>
                       <td className="admin-td">
-                        <Link href={`/admin/houses/${a.house.code}`} className="link">
+                        <Link href={`/admin/houses/${a.house.code}`} className={LINK_ROW}>
                           {a.house.code}
                         </Link>
                       </td>
@@ -222,11 +307,18 @@ export default async function PlanPage({
                       <td className="admin-td admin-td-num text-muted">
                         {a.plannedMinutes ? formatDuration(a.plannedMinutes) : "—"}
                       </td>
+                      {/* The reason this figure turned red used to live only in
+                          a `title` — a native tooltip, which never fires
+                          without a hover. On the tablet this screen is used on,
+                          that left an alarming red duration with no way to
+                          learn what threshold it crossed. The badge says it. */}
                       <td
                         className={`admin-td admin-td-num font-bold ${over ? "text-berry-700" : ""}`}
-                        title={over ? "予定の120%を超えています" : undefined}
                       >
-                        {actual > 0 ? formatDuration(actual) : "—"}
+                        <span className="inline-flex items-center gap-1">
+                          {actual > 0 ? formatDuration(actual) : "—"}
+                          {over && <Badge tone="amber">超過</Badge>}
+                        </span>
                       </td>
                       <td className="admin-td">
                         <Badge tone={st.tone}>{st.label}</Badge>
@@ -235,12 +327,9 @@ export default async function PlanPage({
                         {a.status === "PLANNED" && (
                           <form action={deleteAssignment}>
                             <input type="hidden" name="id" value={a.id} />
-                            <button
-                              type="submit"
-                              className="rounded-lg px-2 py-1 text-xs font-bold text-berry-700 transition duration-150 ease-out hover:bg-berry-50"
-                            >
-                              削除
-                            </button>
+                            <DeleteAssignmentButton
+                              label={`${a.worker.displayName || a.worker.name} / ${a.house.code}`}
+                            />
                           </form>
                         )}
                       </td>
@@ -250,6 +339,7 @@ export default async function PlanPage({
               </tbody>
             </table>
           </TableShell>
+          </WideOnly>
         </SectionCard>
 
         <div className="flex flex-col gap-block">
