@@ -1,8 +1,10 @@
 "use client";
 
 import type { CSSProperties } from "react";
+import type { Lang } from "@prisma/client";
 import { fmtNum } from "@/lib/units";
 import type { RateDistribution } from "@/lib/metrics";
+import { useChartDict } from "./chart-i18n";
 
 /**
  * Where this worker sits in the farm's range for one crop — shown as a band,
@@ -37,18 +39,28 @@ import type { RateDistribution } from "@/lib/metrics";
  * axis ends (static, opposite ends of a flex row), row 2 is the track, row 3 is
  * the "you" pill alone, and the legend below is static flow text. Nothing can
  * ever overlap anything else, at any width, for any distribution.
+ *
+ * The legend, the "you" pill and the composed aria-label are localized through
+ * ./chart-i18n: this is the worker-facing multilingual screen, and a chart whose
+ * only text is Japanese is unreadable to nearly half the people it describes.
  */
 export function RateBand({
   distribution,
   myRate,
   unit,
   color,
+  lang,
 }: {
   distribution: RateDistribution;
   myRate: number | null;
   unit: string;
   color: string;
+  /** The reader's language. Optional: without it the chart follows <html lang>,
+   *  which the root layout sets from the session. Pass it from a server
+   *  component that already has the session to get it right in the first paint. */
+  lang?: Lang;
 }) {
+  const d = useChartDict(lang);
   const { min, p25, median, p75, max } = distribution;
 
   // Degenerate input (a NaN out of an empty aggregate) draws nothing rather
@@ -75,13 +87,13 @@ export function RateBand({
   const myPos = myRate == null ? null : pos(myRate);
 
   const label = [
-    `農場の範囲 ${fmtNum(min)} から ${fmtNum(max)} ${unit}`,
-    `まんなかの半分 ${fmtNum(p25)} から ${fmtNum(p75)}`,
-    `みんなの真ん中 ${fmtNum(median)}`,
-    myRate == null ? null : `あなた ${fmtNum(myRate)}`,
+    `${d.farmRange} ${fmtNum(min)} ${d.from} ${fmtNum(max)} ${unit}`,
+    `${d.middleHalf} ${fmtNum(p25)} ${d.from} ${fmtNum(p75)}`,
+    `${d.median} ${fmtNum(median)}`,
+    myRate == null ? null : `${d.you} ${fmtNum(myRate)}`,
   ]
     .filter(Boolean)
-    .join("、");
+    .join(d.sep);
 
   return (
     <div role="img" aria-label={label} className="pt-2">
@@ -145,7 +157,7 @@ export function RateBand({
               style={{ borderColor: color, ...anchor(myPos ?? 50) }}
             >
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-              あなた
+              {d.you}
               <span className="num">
                 {fmtNum(myRate)} {unit}
               </span>
@@ -160,7 +172,7 @@ export function RateBand({
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold text-muted">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-          まんなかの半分
+          {d.middleHalf}
           <span className="num text-ink">
             {fmtNum(p25)}–{fmtNum(p75)}
           </span>
@@ -175,7 +187,7 @@ export function RateBand({
               <span className="mx-auto block h-full w-0.5 rounded-full bg-ink" />
             </span>
           </span>
-          みんなの真ん中
+          {d.median}
           <span className="num text-ink">
             {fmtNum(median)} {unit}
           </span>

@@ -222,13 +222,20 @@
     /* `palt` tightens the built-in side bearings on Japanese punctuation and
        kana, which otherwise leave ragged gaps mid-sentence. */
     font-feature-settings: "palt" 1;
-    /* Japanese has no word spaces, so the browser may break a line anywhere;
-       `strict` keeps small kana and prolonged-sound marks off a line start. */
-    line-break: strict;
     /* Field workers scroll one-handed; rubber-banding into a pull-to-refresh
        mid-entry is a good way to lose a half-typed harvest number. */
     overscroll-behavior-y: none;
     text-rendering: optimizeLegibility;
+  }
+
+  /* CJK line breaking, scoped to CJK. Japanese has no word spaces, so the
+     browser may break a line anywhere and `strict` keeps small kana and
+     prolonged-sound marks off a line start. Applied to the whole document it
+     also governed the Vietnamese, Indonesian and English the worker app serves
+     to 26 of its 60 users, where it is simply the wrong ruleset. `:lang()`
+     reads the document language, which <html lang> now reports truthfully. */
+  body:is(:lang(ja), :lang(zh)) {
+    line-break: strict;
   }
 
   /* Japanese headings need NEGATIVE tracking. The default side bearings on
@@ -244,8 +251,13 @@
     letter-spacing: -0.015em;
     line-height: 1.35;
     text-wrap: balance;
-    /* Break Japanese headings at phrase boundaries rather than between
-       arbitrary characters. See the note on .btn-field. */
+  }
+
+  /* Break Japanese headings at phrase boundaries rather than between arbitrary
+     characters. See the note on .btn-field — and note that this is a Japanese
+     rule, not a global one: auto-phrase on a Vietnamese heading is meaningless
+     at best. */
+  :is(h1, h2, h3, h4, h5, h6):lang(ja) {
     word-break: auto-phrase;
   }
 
@@ -255,15 +267,30 @@
     text-wrap: pretty;
   }
 
-  /* Prevent iOS Safari from zooming on focus — anything under 16px triggers it,
-     and the zoom leaves the worker stranded on a magnified viewport. */
   input,
   select,
   textarea,
   button {
-    font-size: max(1rem, inherit);
     font-family: inherit;
     letter-spacing: inherit;
+  }
+
+  /* Prevent iOS Safari from zooming on focus — anything under 16px triggers it,
+     and the zoom leaves the worker stranded on a magnified viewport.
+
+     `max(1rem, inherit)` looked like it did this but never parsed: `inherit` is
+     a CSS-wide keyword and is not a permitted term inside max(), so the whole
+     declaration was dropped and the guard did nothing. `1em` resolves to the
+     inherited size and IS a valid term, so max(1rem, 1em) expresses the same
+     intent and actually applies.
+
+     Only the text-entry elements carry the floor. Buttons never trigger the
+     zoom, and putting a 16px floor on them would silently inflate every
+     text-sm/text-xs control in the console. */
+  input,
+  select,
+  textarea {
+    font-size: max(1rem, 1em);
   }
 
   /* The worker app never opens the OS keyboard for numbers — every quantity,
@@ -343,13 +370,78 @@
     /* 96px. Non-negotiable: this is the target for a wet glove on a phone held
        at chest height, not a design preference. */
     min-height: 6rem;
-    text-wrap: balance;
     /* Japanese has no spaces, so a browser will happily break mid-word and
-       render "QRを読み取っ / て作業を開始". `balance` only equalises line
-       LENGTH, which is what produced that split in the first place.
-       `auto-phrase` breaks at grammatical phrase boundaries instead. Chrome
-       119+ honours it; elsewhere it degrades to the previous behaviour. */
+       render "QRを読み取っ / て作業を開始". `auto-phrase` breaks at grammatical
+       phrase boundaries instead. Chrome 119+ honours it; Safari and Firefox do
+       not implement it at all.
+
+       `text-wrap: balance` used to sit here as well, and it is what produced
+       that split in the first place: it equalises line LENGTH, which on a
+       phone-width Japanese label means breaking wherever the two halves come
+       out evenly. On Chrome auto-phrase overrode it; on iOS — every phone this
+       app actually ships to — nothing did. Balance is gone, so the browsers
+       without auto-phrase get the plain greedy break (with `line-break: strict`
+       from the base layer still keeping small kana off a line start), and
+       Chrome still gets phrase-aware breaks. (Scoped to :lang(ja) below — the
+       same label in Vietnamese breaks on its spaces like any Latin text.) */
+    /* At 200% browser zoom (≈195 CSS px of viewport) the label and the 40px icon
+       could not both fit on one flex line, and the icon was pushed OUTSIDE the
+       green pill, onto the card behind it — the visible text no longer marked
+       where the tap target was, for the older worker who zoomed in precisely so
+       they could read it. The cause is `auto-phrase` itself: it raises the
+       label's minimum content width from one character to one whole phrase
+       (読み取って ≈ 130px), and the label is a bare text node whose anonymous
+       flex item cannot be given `min-width: 0` from a stylesheet. See the
+       narrow-viewport block below for the release valve. `overflow: hidden` is
+       the backstop: whatever else happens, nothing is painted outside the tap
+       target. */
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .btn-field:lang(ja),
+  .btn-primary:lang(ja),
+  .btn-danger:lang(ja),
+  .btn-neutral:lang(ja),
+  .btn-sub:lang(ja) {
     word-break: auto-phrase;
+  }
+
+  /* Below any real device width — i.e. someone has zoomed in, which is the one
+     case where the layout has to yield rather than the reader — the buttons
+     stop insisting on phrase-perfect line breaks (that minimum is what pushed
+     the icon out of the pill) and let the label wrap onto its own flex line
+     under the icon. Both halves stay inside the tap target, which at 200% zoom
+     matters more than where the line breaks. No phone reaches this block
+     unzoomed: the narrowest in the matrix is 320. The :lang selectors repeat
+     here only to outrank the auto-phrase rule above. */
+  @media (max-width: 300px) {
+    .btn-field,
+    .btn-primary,
+    .btn-danger,
+    .btn-neutral,
+    .btn-sub {
+      flex-wrap: wrap;
+    }
+
+    .btn-field:lang(ja),
+    .btn-primary:lang(ja),
+    .btn-danger:lang(ja),
+    .btn-neutral:lang(ja),
+    .btn-sub:lang(ja) {
+      word-break: normal;
+    }
+  }
+
+  /* The leading glyph (📷 / ⏱ / ✅) is one character: there is nothing to gain
+     from shrinking it and everything to lose — squeezed to 0 it disappears and
+     the button loses the icon the worker actually aims at. */
+  .btn-field > [aria-hidden],
+  .btn-primary > [aria-hidden],
+  .btn-danger > [aria-hidden],
+  .btn-neutral > [aria-hidden],
+  .btn-sub > [aria-hidden] {
+    flex-shrink: 0;
   }
 
   .btn-primary {
@@ -372,7 +464,13 @@
            hover:bg-earth-50 active:scale-[0.99] active:bg-earth-100
            disabled:opacity-40 disabled:active:scale-100;
     min-height: 4rem;
-    text-wrap: balance;
+    /* No `text-wrap: balance` here either — see .btn-field. Balancing a two-word
+       Japanese label inside a 4-across grade selector is what produced 規格／外
+       at 320px, and it did it in every browser because this class never had
+       auto-phrase to override it. (auto-phrase, and the narrow-viewport release
+       valve, are applied to this class beside the .btn-field family above.) */
+    overflow: hidden;
+    min-width: 0;
   }
 
   /* Numeric keypad key — the only "typing" the worker app asks for.
@@ -444,8 +542,16 @@
     animation: var(--animate-fade-in);
   }
 
+  /* The panel is capped and centred, the scrim stays full-bleed.
+     Bottom-anchoring is justified by one-handed thumb reach on a 6" phone — on
+     a 1024px tablet an uncapped panel inverted that rationale: the keypad drew
+     320px-wide keys with 1 and 3 some 700px apart, and the primary action
+     became a 1000px bar. max-w-md (448px) is above every phone width in the
+     matrix, so phones are untouched and the tablet gets phone-sized controls
+     where the thumb already is. */
   .sheet-panel {
-    @apply relative overflow-y-auto rounded-t-3xl bg-canvas p-4 shadow-overlay outline-none;
+    @apply relative mx-auto w-full max-w-md overflow-y-auto rounded-t-3xl bg-canvas p-4
+           shadow-overlay outline-none;
     max-height: 92dvh;
     animation: var(--animate-sheet-up);
   }
@@ -508,9 +614,18 @@
   }
 
   /* Scroll shell for a wide table: clips the corners, keeps the horizontal
-     scroll inside the card instead of on the page. */
+     scroll inside the card instead of on the page.
+
+     `relative` is load-bearing, not cosmetic. Without a position the shell is
+     not a containing block, so an absolutely positioned descendant — the
+     `sr-only` <label> that names the inventory count input, and any tooltip or
+     menu a future table grows — resolves its containing block all the way up to
+     the page. Those labels then landed at their static x inside an 859px-wide
+     table and gave the whole document 179px of real horizontal scroll at 375px:
+     the manager's entire page slid sideways under their thumb. With `relative`
+     the shell clips them, for every table at once. */
   .table-shell {
-    @apply overflow-x-auto overscroll-x-contain;
+    @apply relative overflow-x-auto overscroll-x-contain;
   }
 
   /* Optional shell for new tables — hairline rules and a row hover that is
@@ -550,6 +665,56 @@
     @apply text-right tabular-nums;
   }
 
+  /* ---- The identity rail -------------------------------------------------
+     Nine-column console tables do not fit a tablet: ハウスカルテ wants 1034px
+     inside a 704px shell at 768. Scrolled right, the ハウス and ブロック columns
+     left the screen entirely and a row reading 単収 0.58 kg/㎡ was identified
+     only by a lot code that was itself clipped. So the first column — which is
+     the identity column in every table we have (ハウス / 作業者 / 資材 / ロット /
+     日時) — pins to the left edge and the rest scrolls under it.
+
+     Applied to `.admin-table` itself rather than to a new class, because the
+     tables that need it already exist and none of them can be asked to opt in.
+     `.admin-th-key` / `.admin-td-key` are the explicit form for a future table
+     whose identity column is not the first one; they do the same thing.
+
+     The rail carries its own opaque background per row state (a sticky cell
+     paints over the scrolled cells passing beneath it, so a transparent or
+     translucent one ghosts) and a hairline on its right edge, which is what
+     tells a touch user — who has no persistent scrollbar on iPadOS — that the
+     table continues past the card edge.
+
+     A [colspan] cell is an empty state or a spanning summary row, never an
+     identity; it stays put. */
+  .admin-table thead th:first-child:not([colspan]),
+  .admin-table tbody td:first-child:not([colspan]),
+  .admin-th-key,
+  .admin-td-key {
+    position: sticky;
+    left: 0;
+    box-shadow: 1px 0 0 0 var(--color-line);
+  }
+
+  .admin-table tbody tr > td:first-child:not([colspan]),
+  .admin-td-key {
+    z-index: 1;
+    background-color: var(--color-surface);
+  }
+  .admin-table tbody tr:nth-child(even) > td:first-child:not([colspan]) {
+    background-color: color-mix(in srgb, var(--color-canvas) 55%, var(--color-surface));
+  }
+  .admin-table tbody tr:hover > td:first-child:not([colspan]) {
+    background-color: var(--color-earth-50);
+  }
+
+  /* The corner cell is sticky in both axes and must stay above both the rest of
+     the header row (z-10, below) and the rail (z-1, above). */
+  .admin-table thead th:first-child:not([colspan]),
+  .admin-th-key {
+    z-index: 11;
+    background-color: var(--color-canvas);
+  }
+
   /* Compact desktop buttons. The field sizes are absurd behind a mouse. */
   .btn-admin,
   .btn-admin-primary,
@@ -557,6 +722,36 @@
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-bold
            transition duration-150 ease-out disabled:opacity-40;
     min-height: 2.25rem;
+  }
+
+  /* ---- Touch floor for the console --------------------------------------
+     "Desk, mouse, 27\"" is only half true: the console is also read on a tablet
+     standing in a store cupboard, and there 36px controls and 19px drill-down
+     links are below the 44px platform minimum. Rather than inflate the desktop
+     density for everyone, the floor is raised only where the pointer is coarse,
+     so a mouse keeps the current information density and a finger gets a target
+     it can hit. Scoped to console classes and to `.admin-card` descendants —
+     the field app has its own, much larger, sizes and must not be touched. */
+  @media (pointer: coarse) {
+    .btn-admin,
+    .btn-admin-primary,
+    .btn-admin-quiet {
+      min-height: 2.75rem;
+    }
+
+    /* `.link` is deliberately NOT given a min-height here. It is used inline as
+       well as standalone, and a blanket `display: inline-flex` would take an
+       inline link out of its line box. The drill-down links carry their own
+       coarse-pointer sizing at the call site (ui.tsx's LINK / LINK_ROW), which
+       is the only place that knows whether a given link is a row target or a
+       word in a sentence.
+
+       Filter pills, date pickers, search boxes and the inventory count input all
+       come from component helpers this file does not own; they are all `min-h-9`
+       and all live inside an admin card, so they get the floor from here. */
+    .admin-card :is(button, select, input, textarea):not([type="checkbox"]):not([type="radio"]) {
+      min-height: 2.75rem;
+    }
   }
   .btn-admin,
   .btn-admin-quiet {
@@ -652,6 +847,28 @@
     padding-top: max(0.5rem, env(safe-area-inset-top));
   }
 
+  /* The horizontal half of the same problem, and the one nothing consulted.
+     `viewport-fit: cover` extends the page under the display cutout, so on a
+     notched iPhone rotated to landscape the notch eats 44px of one side and the
+     rounded corners clip both: the header name and a whole 107px tab of the
+     three-across tab bar sit underneath them.
+
+     `.px-safe` replaces a bare `px-4` on any full-width chrome (header, main,
+     tab bar): same 16px in portrait, the cutout inset when there is one. */
+  .px-safe {
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+
+  /* Same inset with NO floor, for the document ground itself: on <body> this
+     keeps every descendant — including full-bleed sticky chrome that must still
+     touch the screen edge in portrait — out of the cutout without adding
+     padding to layouts that have none. */
+  .px-cutout {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
@@ -716,6 +933,19 @@
     font-size: 11pt;
   }
 
+  /* …and the app chrome's ground, which is where the page tint actually comes
+     from: the console paints its canvas on a wrapper <div class="min-h-dvh
+     bg-canvas">, not on <body>. Because the rule below forces backgrounds to
+     print, the browser was told to lay 24,000px of #f5f4ef down rather than
+     drop it — a print-to-PDF of the 300-house label run came out as 34 sheets
+     of full-bleed beige behind white label cards. Anything that is only a
+     ground goes white; the crop colours and QR blocks below keep their ink. */
+  [class*="bg-canvas"],
+  .surface-flat,
+  .admin-th {
+    background-color: #fff !important;
+  }
+
   /* Keep the crop colours and QR contrast the browser would otherwise
      "helpfully" drop when printing backgrounds. */
   * {
@@ -732,9 +962,16 @@
     page-break-inside: avoid;
   }
 
-  /* Sticky console chrome has no meaning on paper and would repeat mid-table. */
-  .admin-th {
+  /* Sticky console chrome has no meaning on paper and would repeat mid-table.
+     That includes the identity rail: on paper the whole table is visible, so a
+     pinned first column would only risk a print-layout artefact. */
+  .admin-th,
+  .admin-table thead th:first-child,
+  .admin-table tbody td:first-child,
+  .admin-th-key,
+  .admin-td-key {
     position: static;
+    box-shadow: none !important;
   }
   thead {
     display: table-header-group;
