@@ -1,20 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { IssueSeverity } from "@prisma/client";
 import { Sheet } from "./Sheet";
 import { recordQuality } from "@/lib/offline/actions";
 import { queuePhoto } from "@/lib/offline/photos";
 import { useApp } from "./AppProvider";
-
-const CATEGORIES = [
-  { key: "虫害", icon: "🐛" },
-  { key: "病害", icon: "🍂" },
-  { key: "変色", icon: "🎨" },
-  { key: "異物", icon: "⚠️" },
-  { key: "規格外", icon: "📏" },
-  { key: "その他", icon: "❓" },
-];
+import { useToast } from "./Toast";
+import { QUALITY_CATEGORIES, vocabLabel } from "./strings";
+import { CAPTION_COMPACT } from "./density";
 
 /**
  * Severity uses the system's own tones instead of ad-hoc hex: brand for 軽い
@@ -42,7 +36,11 @@ const SEVERITIES: {
  * Category and severity are icon buttons so a report can be filed without
  * writing a word — free text is optional and stays optional, because requiring
  * Japanese prose is exactly how a quality log stops being used by the people
- * best placed to spot problems.
+ * best placed to spot problems. The categories themselves were Japanese-only
+ * until now, which defeated that: the icons carry 虫害 and 病害 well enough, but
+ * 規格外 against その他 is unguessable without the word. They are translated in
+ * strings.ts while the STORED category stays the Japanese literal the console
+ * reads.
  *
  * Note what this screen does *not* do: it never asks who is at fault. The brief
  * was explicit that the goal is evidence for a manager to judge, not automatic
@@ -59,7 +57,11 @@ export function QualitySheet({
   houseId: string;
   lotId: string | null;
 }) {
-  const { t } = useApp();
+  const { t, lang, online } = useApp();
+  const toast = useToast();
+  const categoryLabelId = useId();
+  const severityLabelId = useId();
+  const descriptionId = useId();
   const [category, setCategory] = useState<string | null>(null);
   const [severity, setSeverity] = useState<IssueSeverity>("MEDIUM");
   const [description, setDescription] = useState("");
@@ -88,6 +90,7 @@ export function QualitySheet({
         });
       }
       navigator.vibrate?.(40);
+      toast(online ? t("qualitySaved") : t("savedOnDevice"));
       setCategory(null);
       setDescription("");
       setPhoto(null);
@@ -114,31 +117,42 @@ export function QualitySheet({
         </button>
       }
     >
-      <div className="flex flex-col gap-6">
-        <div>
-          <span className="label-field">{t("issueCategory")}</span>
+      <div className="flex flex-col gap-6 [@media(max-height:700px)]:gap-3">
+        {/* Each caption is a styled span, not a <label> — it cannot own the
+            buttons the way a label owns an input. role="group" +
+            aria-labelledby is what actually attaches "種類" to these six. */}
+        <div role="group" aria-labelledby={categoryLabelId}>
+          <span id={categoryLabelId} className={CAPTION_COMPACT}>
+            {t("issueCategory")}
+          </span>
           <div className="grid grid-cols-3 gap-2">
-            {CATEGORIES.map((c) => (
+            {QUALITY_CATEGORIES.map((c) => (
               <button
-                key={c.key}
+                key={c.value}
                 type="button"
-                onClick={() => setCategory(c.key)}
-                aria-pressed={category === c.key}
-                className={`btn-sub min-h-24 flex-col gap-1 px-2 ${
-                  category === c.key
+                onClick={() => setCategory(c.value)}
+                aria-pressed={category === c.value}
+                className={`btn-sub min-h-24 flex-col gap-1 px-2 [@media(max-height:700px)]:min-h-16 ${
+                  category === c.value
                     ? "border-brand-600 bg-brand-50 text-brand-800"
                     : ""
                 }`}
               >
-                <span className="text-3xl" aria-hidden>{c.icon}</span>
-                <span className="text-sm leading-tight">{c.key}</span>
+                <span className="text-3xl [@media(max-height:700px)]:text-2xl" aria-hidden>
+                  {c.icon}
+                </span>
+                <span className="text-sm leading-tight [@media(max-height:700px)]:text-xs">
+                  {vocabLabel(c, lang)}
+                </span>
               </button>
             ))}
           </div>
         </div>
 
-        <div>
-          <span className="label-field">{t("severity")}</span>
+        <div role="group" aria-labelledby={severityLabelId}>
+          <span id={severityLabelId} className={CAPTION_COMPACT}>
+            {t("severity")}
+          </span>
           <div className="grid grid-cols-3 gap-2">
             {SEVERITIES.map((s) => (
               <button
@@ -146,7 +160,9 @@ export function QualitySheet({
                 type="button"
                 onClick={() => setSeverity(s.key)}
                 aria-pressed={severity === s.key}
-                className={`btn-sub px-2 ${severity === s.key ? `${s.fill} text-white` : ""}`}
+                className={`btn-sub px-2 [@media(max-height:700px)]:min-h-14 ${
+                  severity === s.key ? `${s.fill} text-white` : ""
+                }`}
               >
                 {t(s.labelKey)}
               </button>
@@ -155,7 +171,7 @@ export function QualitySheet({
         </div>
 
         <label
-          className={`btn-sub focus-ring-within cursor-pointer ${
+          className={`btn-sub focus-ring-within cursor-pointer [@media(max-height:700px)]:min-h-14 ${
             photo ? "border-brand-600 bg-brand-50 text-brand-800" : ""
           }`}
         >
@@ -171,11 +187,16 @@ export function QualitySheet({
         </label>
 
         <div>
-          <span className="label-field">
+          {/* A real <label htmlFor>. This is the only place in the worker app
+              where a person types prose, and it was the one form control in the
+              product with no accessible name at all — a screen reader announced
+              it as "edit text, blank". */}
+          <label htmlFor={descriptionId} className={CAPTION_COMPACT}>
             {t("description")} <span className="font-normal">（任意 / optional）</span>
-          </span>
+          </label>
           <textarea
-            className="input-field min-h-24"
+            id={descriptionId}
+            className="input-field min-h-24 [@media(max-height:700px)]:min-h-16"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}

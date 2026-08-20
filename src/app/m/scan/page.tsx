@@ -14,6 +14,15 @@ import { houseByToken } from "@/lib/offline/bootstrap";
  * Resolution happens entirely against the cached bootstrap — no network call —
  * because the whole point is that this works standing inside a steel-framed
  * greenhouse with no signal.
+ *
+ * The 手で選ぶ / QRを読み取る control sits directly under the title rather than
+ * below the viewfinder. It is a MODE SWITCH — it reads "手で選ぶ" in camera mode
+ * and "QRを読み取る" in list mode — and under the viewfinder it was landing at
+ * y=658 on a 568px screen and y=1476 on an iPad, i.e. off screen, on the exact
+ * screens where the camera has failed and the scanner's own overlay is telling
+ * the worker to press it. Above the viewfinder it is in the first screenful at
+ * every size, so the instruction the overlay prints always refers to something
+ * the worker can see.
  */
 export default function ScanPage() {
   const { boot, t } = useApp();
@@ -49,28 +58,52 @@ export default function ScanPage() {
     router.push(`/m/house/${house.id}`);
   }
 
-  return (
-    <div className="flex flex-col gap-block">
-      <h1 className="text-2xl font-black">{manual ? t("selectManually") : t("scanHouseQr")}</h1>
+  const modeSwitch = (
+    <button
+      type="button"
+      className="btn-sub w-full [@media(max-height:600px)]:min-h-14"
+      onClick={() => setManual((m) => !m)}
+    >
+      {manual ? `📷 ${t("scan")}` : `👆 ${t("selectManually")}`}
+    </button>
+  );
 
-      {!manual && <QrScanner onDetect={handleDetect} paused={!!error} />}
+  return (
+    // Stacked on a phone. Below 500px of viewport height — landscape, and a
+    // phone at 200% zoom — the title, the mode switch and the viewfinder sit
+    // side by side instead: stacked, 322px of heading and button pushed the
+    // camera entirely below a 390px fold, so the scan screen showed everything
+    // except the thing it is for. The grid properties are inert while the
+    // container is still a flex column.
+    <div
+      className="flex flex-col gap-block
+                 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2
+                 [@media(max-height:500px)]:items-start [@media(max-height:500px)]:gap-4"
+    >
+      <h1 className="col-start-1 row-start-1 text-2xl font-black [@media(max-height:500px)]:text-lg">
+        {manual ? t("selectManually") : t("scanHouseQr")}
+      </h1>
 
       {error && (
         <p
           role="alert"
-          className="flex items-center justify-center gap-2 rounded-card border border-berry-200 bg-berry-50 p-4 text-center text-lg font-bold text-berry-700"
+          className="col-start-1 row-start-2 flex items-center justify-center gap-2 rounded-card border border-berry-200 bg-berry-50 p-4 text-center text-lg font-bold text-berry-700"
         >
           <span aria-hidden>⚠️</span>
           {error}
         </p>
       )}
 
-      <button type="button" className="btn-sub" onClick={() => setManual((m) => !m)}>
-        {manual ? `📷 ${t("scan")}` : `👆 ${t("selectManually")}`}
-      </button>
+      <div className="col-start-1 row-start-3">{modeSwitch}</div>
+
+      {!manual && (
+        <div className="col-start-2 row-start-1 row-span-3">
+          <QrScanner onDetect={handleDetect} paused={!!error} />
+        </div>
+      )}
 
       {manual && (
-        <div className="flex flex-col gap-4">
+        <div className="col-start-2 row-start-1 row-span-3 flex flex-col gap-4">
           {/* Text search, not numeric: this is the one keyboard the field app
               does open, because house codes are alphanumeric (A-012). */}
           <input
@@ -98,7 +131,13 @@ export default function ScanPage() {
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block text-xl font-black">{h.code}</span>
-                    <span className="block truncate text-sm text-muted">{h.block.name}</span>
+                    {/* Two lines at text-xs rather than an ellipsis: at 320px
+                        「Aブロック（第1圃場）」 clipped to 「Aブロック（第1圃…」,
+                        dropping the 圃場 number that is the only thing
+                        distinguishing one block from the next. */}
+                    <span className="block text-xs leading-snug text-muted [overflow-wrap:anywhere]">
+                      {h.block.name}
+                    </span>
                   </span>
                   {h.lots[0] && (
                     <CropTag name={h.lots[0].crop.name} color={h.lots[0].crop.color} />

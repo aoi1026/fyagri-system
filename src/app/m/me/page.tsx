@@ -2,6 +2,7 @@ import { requireSession } from "@/lib/auth";
 import { workerProductivity } from "@/lib/metrics";
 import { periodKey } from "@/lib/date";
 import { makeT } from "@/lib/i18n";
+import { makeLocalT } from "@/components/mobile/strings";
 import { fmtNum, fmtPctDelta, unitLabel } from "@/lib/units";
 import { RateBand } from "@/components/charts/RateBand";
 import { Sparkline } from "@/components/charts/Sparkline";
@@ -27,6 +28,7 @@ export const dynamic = "force-dynamic";
 export default async function MyPage() {
   const session = await requireSession();
   const t = makeT(session.lang);
+  const lt = makeLocalT(session.lang);
   const period = periodKey();
   const lines = await workerProductivity(session.sub, period, { trendDays: 14 });
 
@@ -47,6 +49,12 @@ export default async function MyPage() {
 
       {lines.map(({ crop, farmRate, momDelta, vsFarmDelta, distribution, trend }) => {
         const unit = unitLabel(crop.unit);
+        // Every figure on this card except the header total is a RATE. Printing
+        // the bare unit put 「278 kg / 25時間」 in the header and 「みんなの平均
+        // 14.4 kg」 twelve lines below it — two numbers that look like the same
+        // quantity and are not. The admin console has always rendered these as
+        // `${unitLabel}/h`; this is the same string.
+        const rateUnit = `${unit}/h`;
         const rising = momDelta != null && momDelta > 0;
 
         return (
@@ -72,7 +80,7 @@ export default async function MyPage() {
                   carry the headline figure here without dropping below 3:1. */}
               <p className="stat-value !text-6xl" style={{ color: crop.color }}>
                 {fmtNum(crop.rate)}
-                <span className="ml-1 text-2xl font-bold text-muted">{unit}</span>
+                <span className="ml-1 text-2xl font-bold text-muted">{rateUnit}</span>
               </p>
               {rising && (
                 <p className="chip chip-brand mt-1">
@@ -91,18 +99,18 @@ export default async function MyPage() {
               />
               <Tile
                 label={t("farmAverage")}
-                value={farmRate != null ? `${fmtNum(farmRate)} ${unit}` : "—"}
+                value={farmRate != null ? `${fmtNum(farmRate)} ${rateUnit}` : "—"}
                 hint={vsFarmDelta != null ? fmtPctDelta(vsFarmDelta) : ""}
               />
             </div>
 
             {distribution && distribution.count >= 3 && (
               <div className="flex flex-col gap-1">
-                <p className="label-field !mb-0">みんなの中での位置</p>
+                <p className="label-field !mb-0">{lt("peerPosition")}</p>
                 <RateBand
                   distribution={distribution}
                   myRate={crop.rate}
-                  unit={unit}
+                  unit={rateUnit}
                   color={crop.color}
                 />
               </div>

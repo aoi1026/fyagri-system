@@ -3,6 +3,7 @@
 import { use, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/components/mobile/AppProvider";
+import { makeLocalT } from "@/components/mobile/strings";
 import { CropTag } from "@/components/mobile/CropTag";
 import { houseById, resolveScan, taskById } from "@/lib/offline/bootstrap";
 import { taskName } from "@/lib/i18n";
@@ -21,6 +22,7 @@ import { startWork } from "@/lib/offline/actions";
 export default function HousePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { boot, t, lang, active } = useApp();
+  const lt = makeLocalT(lang);
   const router = useRouter();
 
   const house = boot ? houseById(boot, id) : undefined;
@@ -83,14 +85,17 @@ export default function HousePage({ params }: { params: Promise<{ id: string }> 
         <p className="text-sm font-bold text-brand-100">
           {house.block.name} · {t("house")}
         </p>
-        <p className="text-5xl font-black">{house.code}</p>
+        {/* The house code is already rendered at 48px as this page's obvious
+            title; it is now also its h1. The page previously exposed a single
+            h2 and no h1 at all. */}
+        <h1 className="text-5xl font-black">{house.code}</h1>
         {chosenLot ? (
           <p className="mt-3 flex flex-wrap items-center gap-2">
             <CropTag name={chosenLot.crop.name} color={chosenLot.crop.color} onDark />
             <span className="text-sm font-semibold text-brand-100">{chosenLot.lotCode}</span>
           </p>
         ) : (
-          <p className="mt-3 text-sm font-semibold text-brand-100">栽培ロットなし</p>
+          <p className="mt-3 text-sm font-semibold text-brand-100">{lt("noLot")}</p>
         )}
       </section>
 

@@ -36,7 +36,11 @@ export default function MobileHome() {
     await startWork({
       houseId: a.houseId,
       houseCode: house.code,
-      lotId: a.lotId ?? house.lots[0]?.id ?? null,
+      // Only auto-pick a lot when there is exactly one — the same rule
+      // resolveScan applies. Falling back to lots[0] on a house with two active
+      // lots files the harvest, its unit and its unitToKg factor against a lot
+      // the worker never chose.
+      lotId: a.lotId ?? (house.lots.length === 1 ? house.lots[0].id : null),
       taskTypeId: a.taskTypeId,
       assignmentId: a.id,
       source: "MANUAL",
@@ -79,7 +83,10 @@ export default function MobileHome() {
         {ready && todo.length === 0 && done.length === 0 && (
           <div className="card empty-state">
             <span className="empty-state-icon" aria-hidden>🌤️</span>
-            <h3 className="empty-state-title">{t("noWorkToday")}</h3>
+            {/* h2, not h3: the only heading above it is the page's h1, and
+                skipping a level leaves a screen-reader user guessing whether
+                they missed a section. */}
+            <h2 className="empty-state-title">{t("noWorkToday")}</h2>
             <p className="empty-state-text">{t("scanHouseQr")}</p>
             <Link href="/m/scan" className="btn-primary mt-2">
               <span className="text-4xl" aria-hidden>📷</span>
@@ -93,7 +100,11 @@ export default function MobileHome() {
             {todo.map((a) => {
               const house = boot ? houseById(boot, a.houseId) : undefined;
               const task = boot ? taskById(boot, a.taskTypeId) : undefined;
-              const lot = house?.lots.find((l) => l.id === a.lotId) ?? house?.lots[0];
+              // Same rule as quickStart: never show a crop the assignment does
+              // not actually name unless the house leaves no choice.
+              const lot =
+                house?.lots.find((l) => l.id === a.lotId) ??
+                (house?.lots.length === 1 ? house.lots[0] : undefined);
               const isCurrent = active?.assignmentId === a.id;
               const rail = lot?.crop.color ?? task?.color ?? "#177d47";
 
@@ -103,7 +114,13 @@ export default function MobileHome() {
                     type="button"
                     onClick={() => (isCurrent ? router.push("/m/work") : void quickStart(a))}
                     disabled={!!active && !isCurrent}
-                    className="card relative flex min-h-24 w-full items-center gap-4 overflow-hidden pl-6 text-left transition duration-150 ease-out hover:shadow-raised-hover active:scale-[0.99] disabled:opacity-40 disabled:shadow-raised disabled:active:scale-100"
+                    // Gaps, icon and status chip are all sized SP-first and add
+                    // width back from 400px up. At 320px the fixed furniture
+                    // (56px icon + two 16px gaps + a 「作業中」 chip) left the
+                    // text column 65px, which is less than the house code alone
+                    // needs — the crop tag and the task name were collapsing to
+                    // zero width even after the code stopped shrinking.
+                    className="card relative flex min-h-24 w-full items-center gap-3 overflow-hidden pl-5 text-left transition duration-150 ease-out hover:shadow-raised-hover active:scale-[0.99] disabled:opacity-40 disabled:shadow-raised disabled:active:scale-100 min-[400px]:gap-4 min-[400px]:pl-6"
                   >
                     {/* Crop colour as a rail: the fastest thing on the card to
                         find at arm's length, and it never has to be legible. */}
@@ -114,7 +131,7 @@ export default function MobileHome() {
                     />
 
                     <span
-                      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-3xl"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-2xl min-[400px]:h-14 min-[400px]:w-14 min-[400px]:text-3xl"
                       style={{ background: `${task?.color ?? "#177d47"}1f` }}
                       aria-hidden
                     >
@@ -122,23 +139,45 @@ export default function MobileHome() {
                     </span>
 
                     <span className="flex min-w-0 flex-1 flex-col gap-1">
-                      <span className="flex items-center gap-2">
-                        <span className="truncate text-xl font-black">{house?.code ?? "—"}</span>
+                      {/* The house code never shrinks. It is at most six
+                          characters, it always fits, and it is the one thing on
+                          this row that says which greenhouse the worker is about
+                          to start a timed session against — at 320px the flexbox
+                          was giving it 27 of the 57px it needs and rendering
+                          "C..". The crop tag beside it is what gives way now. */}
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        <span className="shrink-0 whitespace-nowrap text-xl font-black">
+                          {house?.code ?? "—"}
+                        </span>
                         {lot && <CropTag name={lot.crop.name} color={lot.crop.color} />}
                       </span>
-                      <span className="truncate text-base font-bold text-muted">
-                        {task ? taskName(task, lang) : ""}
-                        {a.plannedMinutes ? ` · ${formatDuration(a.plannedMinutes)}` : ""}
+                      {/* The planned duration is pinned and the task name is what
+                          truncates: "収穫（その他） · 3..." lost the number the
+                          worker is being asked to plan against. */}
+                      <span className="flex min-w-0 items-baseline gap-2 text-base font-bold text-muted">
+                        <span className="min-w-0 truncate">
+                          {task ? taskName(task, lang) : ""}
+                        </span>
+                        {a.plannedMinutes ? (
+                          <span className="shrink-0 tabular-nums">
+                            {formatDuration(a.plannedMinutes)}
+                          </span>
+                        ) : null}
                       </span>
                     </span>
 
                     {isCurrent ? (
-                      <span className="chip chip-brand shrink-0">
+                      // Below 400px this is the pulsing dot alone; the word
+                      // 「作業中」 is 55px the house code and crop name need more.
+                      // aria-label keeps the state announced either way.
+                      <span className="chip chip-brand shrink-0" aria-label={t("inProgress")}>
                         <span className="relative flex h-2 w-2" aria-hidden>
                           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
                           <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
                         </span>
-                        {t("inProgress")}
+                        <span aria-hidden className="hidden min-[400px]:inline">
+                          {t("inProgress")}
+                        </span>
                       </span>
                     ) : (
                       <span aria-hidden className="shrink-0 text-2xl text-faint">›</span>
@@ -176,7 +215,7 @@ export default function MobileHome() {
                     className="surface-flat flex min-h-16 items-center gap-3 rounded-card px-4 py-3"
                   >
                     <span aria-hidden className="text-xl">✅</span>
-                    <span className="font-bold">{house?.code}</span>
+                    <span className="shrink-0 font-bold">{house?.code}</span>
                     <span className="min-w-0 truncate text-muted">
                       {task ? taskName(task, lang) : ""}
                     </span>
