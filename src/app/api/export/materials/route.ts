@@ -1,7 +1,8 @@
 import { getSession } from "@/lib/auth";
 import { canUseAdmin } from "@/lib/session";
 import { db } from "@/lib/db";
-import { dateKeyToUtc, fullStampJst, recentDateKeys } from "@/lib/date";
+import { dateKeyToInstant, fullStampJst, recentDateKeys, workDateKey } from "@/lib/date";
+import { sendText } from "@/lib/http";
 import { unitLabel } from "@/lib/units";
 
 export const runtime = "nodejs";
@@ -15,6 +16,9 @@ function cell(v: unknown): string {
 
 /** UTF-8 BOM, built from a code point so this source file stays pure ASCII. */
 const BOM = String.fromCharCode(0xfeff);
+
+/** Hard ceiling on rows per export. See the `take` below for why. */
+const MAX_ROWS = 20_000;
 
 /** Auditors read this file, not developers — never emit raw enum names. */
 const TYPE_JA: Record<string, string> = {
@@ -44,16 +48,41 @@ export async function GET(req: Request) {
   const keys = recentDateKeys(days);
 
   const rows = await db.materialUsage.findMany({
-    where: { appliedAt: { gte: dateKeyToUtc(keys[0]) } },
+    // `appliedAt` is an instant, not a work date: bounding it with the UTC
+    // midnight of a JST key would start the window at 09:00 JST and silently
+    // drop that morning's spraying — and 7–8 a.m. is when spraying is done.
+    where: { appliedAt: { gte: dateKeyToInstant(keys[0]) } },
     orderBy: { appliedAt: "asc" },
-    include: {
-      material: true,
+    // A ceiling on an audit register that is never pruned. Two years across 300
+    // houses is plausibly six figures of rows, each with five hydrated relation
+    // objects, assembled into one in-memory string — a single request able to
+    // stall the whole process. Truncation is announced in the file itself so an
+    // auditor can never mistake a clipped register for a complete one.
+    take: MAX_ROWS + 1,
+    select: {
+      appliedAt: true,
+      amount: true,
+      unit: true,
+      dilution: true,
+      areaM2: true,
+      ppe: true,
+      weather: true,
+      note: true,
+      material: {
+        select: {
+          name: true, type: true, registrationNo: true,
+          activeIngredient: true, preHarvestDays: true,
+        },
+      },
       worker: { select: { name: true, displayName: true, employeeCode: true } },
-      house: { select: { code: true, name: true, areaM2: true, block: { select: { name: true } } } },
+      house: { select: { code: true, areaM2: true, block: { select: { name: true } } } },
       lot: { select: { lotCode: true, plantedOn: true, crop: { select: { name: true } } } },
       taskType: { select: { name: true } },
     },
   });
+
+  const truncated = rows.length > MAX_ROWS;
+  if (truncated) rows.length = MAX_ROWS;
 
   const header = [
     "散布日時", "ブロック", "ハウス", "栽培ロット", "作物", "定植日",
@@ -63,11 +92,15 @@ export async function GET(req: Request) {
   ];
 
   const body = rows.map((u) => {
+    // 出荷可能日 is the JST calendar date from which the crop may be shipped, so
+    // it must be formatted in JST. `.toISOString()` on an instant gives the UTC
+    // date, which is the day BEFORE for anything applied before 09:00 JST —
+    // understating a pesticide withholding period in the document submitted for
+    // GAP audit. (Line 78 below is different: `plantedOn` is a real @db.Date at
+    // UTC midnight, where slicing the ISO string is correct.)
     const safeFrom =
       u.material.preHarvestDays != null
-        ? new Date(u.appliedAt.getTime() + u.material.preHarvestDays * 86_400_000)
-            .toISOString()
-            .slice(0, 10)
+        ? workDateKey(new Date(u.appliedAt.getTime() + u.material.preHarvestDays * 86_400_000))
         : "";
     return [
       fullStampJst(u.appliedAt),
@@ -99,13 +132,19 @@ export async function GET(req: Request) {
   // as Shift-JIS and every 農薬名 becomes mojibake — in the one file an auditor
   // actually opens. BOM is built from a code point rather than embedded as a
   // literal, because an invisible BOM in source gets silently eaten by editors.
+  if (truncated) {
+    body.push(
+      cell(`※ 件数上限 ${MAX_ROWS} 件で打ち切りました。期間を分けて再出力してください。`),
+    );
+  }
+
   const csv = BOM + [header.map(cell).join(","), ...body].join("\r\n");
   const filename = `fyagri_agrochemical_${keys[0]}_${keys[keys.length - 1]}.csv`;
 
-  return new Response(csv, {
-    headers: {
-      "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename="${filename}"`,
-    },
+  // Gzipped when the browser accepts it — this file is highly repetitive text
+  // and route handlers are not otherwise compressed by the framework.
+  return sendText(req, csv, {
+    contentType: "text/csv; charset=utf-8",
+    headers: { "content-disposition": `attachment; filename="${filename}"` },
   });
 }

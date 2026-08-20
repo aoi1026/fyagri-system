@@ -84,7 +84,11 @@ export async function endWork(opts: { breakMin?: number; note?: string | null } 
 
   await enqueue({
     kind: "END_WORK",
-    clientUuid: active.clientUuid,
+    // Its own outbox key. Reusing the session's uuid here would overwrite a
+    // START_WORK row that has not been sent yet — the outbox is keyed on
+    // clientUuid — and destroy the entire session.
+    clientUuid: newUuid(),
+    sessionClientUuid: active.clientUuid,
     endedAt: new Date().toISOString(),
     breakMin: opts.breakMin ?? active.breakMin ?? 0,
     note: opts.note ?? null,

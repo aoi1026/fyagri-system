@@ -63,12 +63,39 @@ export function isOnline(): boolean {
  * because END_WORK and HARVEST reference the START_WORK that preceded them.
  * If a start op is still stuck, its dependants come back `failed` and simply
  * wait for the next pass rather than being discarded.
+ *
+ * Batches are drained in a loop inside the `flushing` guard: a phone that has
+ * been offline for a whole shift comes back with hundreds of ops, and the
+ * worker will not stand there for two minutes of 20-second ticks with the app
+ * in the foreground while they clear 50 at a time.
  */
 export async function flush(): Promise<{ sent: number; failed: number } | null> {
   if (flushing || !isOnline()) return null;
   flushing = true;
   emit();
 
+  try {
+    let sentTotal = 0;
+    let failedTotal = 0;
+    // Bounded so a permanently-failing queue can never spin: each pass either
+    // sends something (shrinking the queue) or stops.
+    for (;;) {
+      const pass = await flushBatch();
+      if (!pass) return sentTotal > 0 || failedTotal > 0 ? { sent: sentTotal, failed: failedTotal } : null;
+      sentTotal += pass.sent;
+      failedTotal += pass.failed;
+      if (pass.sent === 0 || !isOnline()) break;
+      if ((await pendingCount()) === 0) break;
+    }
+    return { sent: sentTotal, failed: failedTotal };
+  } finally {
+    flushing = false;
+    emit();
+  }
+}
+
+/** One batch. Called only from `flush()`, which owns the `flushing` guard. */
+async function flushBatch(): Promise<{ sent: number; failed: number } | null> {
   try {
     const now = Date.now();
     const due = (await localDb().outbox.orderBy("createdAt").toArray())
@@ -108,6 +135,14 @@ export async function flush(): Promise<{ sent: number; failed: number } | null> 
 
     await localDb().transaction("rw", localDb().outbox, async () => {
       for (const row of due) {
+        // The row under this key may have been replaced while the POST was in
+        // flight (enqueue() upserts). Deleting on the strength of another op's
+        // result would silently destroy a record the server has never seen, so
+        // only act when the row is still the one we actually sent.
+        const current = await localDb().outbox.get(row.clientUuid);
+        if (!current || current.createdAt !== row.createdAt || current.kind !== row.kind) {
+          continue;
+        }
         const result = byUuid.get(row.clientUuid);
         if (result?.status === "ok") {
           await localDb().outbox.delete(row.clientUuid);
@@ -137,14 +172,9 @@ export async function flush(): Promise<{ sent: number; failed: number } | null> 
     });
 
     emit();
-    // Drain the rest of a long queue rather than waiting for the next tick.
-    if (sent > 0 && (await pendingCount()) > 0) void flush();
     return { sent, failed };
   } catch {
     return null;
-  } finally {
-    flushing = false;
-    emit();
   }
 }
 

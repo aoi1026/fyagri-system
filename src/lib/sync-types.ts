@@ -41,9 +41,24 @@ export const StartWorkOp = z.object({
   lng: z.number().nullish(),
 });
 
+/**
+ * Ending a session is its OWN op with its own key, exactly like HARVEST.
+ *
+ * It used to reuse the session's clientUuid. The outbox is keyed on clientUuid
+ * and enqueues with `put()`, so queueing the end of a session silently REPLACED
+ * the still-unsent start of it — a worker who started and finished a task in a
+ * dead-signal greenhouse lost the whole session, and any harvest from it landed
+ * with no session to attach to, inflating that crop's rate with quantity that
+ * nobody spent any minutes on.
+ *
+ * `sessionClientUuid` is nullish only for backwards compatibility: an op queued
+ * by an older build carries the session id in `clientUuid` and nothing here, and
+ * the server falls back to that. New ops always set it.
+ */
 export const EndWorkOp = z.object({
   kind: z.literal("END_WORK"),
-  clientUuid: uuid, // the session's clientUuid
+  clientUuid: uuid, // this op's own key
+  sessionClientUuid: uuid.nullish(), // the session being ended
   endedAt: iso,
   breakMin: z.number().int().min(0).max(600).default(0),
   note: z.string().max(500).nullish(),

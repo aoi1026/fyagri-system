@@ -74,13 +74,28 @@ export async function queuePhoto(input: QueuePhotoInput): Promise<string> {
     createdAt: Date.now(),
     attempts: 0,
     nextAttemptAt: 0,
+    status: "pending",
   });
   void flushPhotos();
   return clientUuid;
 }
 
+/**
+ * A parked row is marked "failed" AND pushed to the end of time, exactly as the
+ * op outbox does. That keeps both counts answerable from the `nextAttemptAt`
+ * index alone — a cursor over index keys, never over the blobs themselves,
+ * which matters because these counts are re-read on every sync tick.
+ */
+const NEVER = Number.MAX_SAFE_INTEGER;
+
+/** Photos still waiting to go up. Excludes parked rows, which never will. */
 export async function pendingPhotoCount(): Promise<number> {
-  return localDb().photos.count();
+  return localDb().photos.where("nextAttemptAt").below(NEVER).count();
+}
+
+/** Rows the server refused outright, kept on the device for recovery. */
+export async function failedPhotoCount(): Promise<number> {
+  return localDb().photos.where("nextAttemptAt").equals(NEVER).count();
 }
 
 let uploading = false;
@@ -93,20 +108,46 @@ export async function flushPhotos(): Promise<number> {
 
   try {
     const now = Date.now();
-    const due = (await localDb().photos.orderBy("createdAt").toArray()).filter(
-      (p) => p.nextAttemptAt <= now && p.attempts < MAX_ATTEMPTS,
-    );
+    // Selected through the nextAttemptAt index, so parked rows are never even
+    // loaded — their blobs stay on disk and out of memory.
+    const due = (
+      await localDb().photos.where("nextAttemptAt").belowOrEqual(now).sortBy("createdAt")
+    ).filter((p) => p.status !== "failed" && p.attempts < MAX_ATTEMPTS);
 
     for (const p of due) {
-      const ok = await uploadOne(p);
-      if (ok) {
+      const outcome = await uploadOne(p);
+      if (outcome.result === "ok") {
         await localDb().photos.delete(p.clientUuid);
         sent++;
+      } else if (outcome.result === "auth") {
+        // Nothing is wrong with the photo: the cookie expired, or the worker is
+        // behind a captive portal. Back off without spending the retry budget,
+        // the same way the op outbox refuses to count a whole-batch failure.
+        await localDb().photos.update(p.clientUuid, {
+          lastError: outcome.error,
+          nextAttemptAt: Date.now() + 60_000,
+        });
+      } else if (outcome.result === "rejected") {
+        // The server will never accept this image (wrong type, too big). Park it
+        // rather than delete it: the queue IS the only copy — the upload is what
+        // failed, so there is no server-side original to fall back on — and these
+        // are GAP traceability records. Same policy as the op outbox.
+        await localDb().photos.update(p.clientUuid, {
+          status: "failed",
+          lastError: outcome.error,
+          nextAttemptAt: NEVER,
+        });
       } else {
         const attempts = p.attempts + 1;
+        const spent = attempts >= MAX_ATTEMPTS;
         await localDb().photos.update(p.clientUuid, {
           attempts,
-          nextAttemptAt: Date.now() + Math.min(10 * 60_000, 5000 * 2 ** Math.min(attempts, 7)),
+          lastError: outcome.error,
+          // Exhausting the retry budget parks the row too — visible, not gone.
+          ...(spent ? { status: "failed" as const } : {}),
+          nextAttemptAt: spent
+            ? NEVER
+            : Date.now() + Math.min(10 * 60_000, 5000 * 2 ** Math.min(attempts, 7)),
         });
         if (!isOnline()) break; // connection died — stop burning attempts
       }
@@ -117,7 +158,23 @@ export async function flushPhotos(): Promise<number> {
   return sent;
 }
 
-async function uploadOne(p: PhotoRow): Promise<boolean> {
+/**
+ * The only statuses that mean "this image will never be accepted" are the two
+ * the route actually raises for a bad payload: 413 too large, 415 unsupported
+ * type. Everything else is retryable.
+ *
+ * 401 in particular used to be treated as permanent, which was exactly backwards
+ * — an expired session cookie is the most routine 4xx a field handset sees, and
+ * it made the app delete the photo it had just failed to upload.
+ */
+const PERMANENT_STATUSES = new Set([413, 415]);
+
+/** Not the photo's fault, and not worth spending an attempt on. */
+const AUTH_STATUSES = new Set([401, 403]);
+
+type UploadOutcome = { result: "ok" | "auth" | "retry" | "rejected"; error?: string };
+
+async function uploadOne(p: PhotoRow): Promise<UploadOutcome> {
   const fd = new FormData();
   fd.set("clientUuid", p.clientUuid);
   fd.set("kind", p.kind);
@@ -135,11 +192,13 @@ async function uploadOne(p: PhotoRow): Promise<boolean> {
 
   try {
     const res = await fetch("/api/photos", { method: "POST", body: fd });
-    // 4xx other than 429 means this photo will never be accepted; stop retrying
-    // it by reporting success so it leaves the queue rather than blocking others.
-    if (res.status >= 400 && res.status < 500 && res.status !== 429) return true;
-    return res.ok;
+    if (res.ok) return { result: "ok" };
+    if (AUTH_STATUSES.has(res.status)) return { result: "auth", error: `HTTP ${res.status}` };
+    if (PERMANENT_STATUSES.has(res.status)) {
+      return { result: "rejected", error: `HTTP ${res.status}` };
+    }
+    return { result: "retry", error: `HTTP ${res.status}` };
   } catch {
-    return false;
+    return { result: "retry", error: "network" };
   }
 }
