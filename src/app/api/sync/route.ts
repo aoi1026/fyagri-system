@@ -48,19 +48,22 @@ export async function POST(req: Request) {
   const { deviceId, ops } = parsed.data;
   const results: OpResult[] = [];
 
-  /** clientUuid → server session id, for references inside this same batch. */
-  const sessionIds = new Map<string, string>();
+  /** clientUuid → server session, for references inside this same batch. */
+  const sessionIds = new Map<string, { id: string; lotId: string | null }>();
 
+  // Scoped to the caller, for the same reason workerId itself comes from the
+  // cookie: a session reference is just a string in a payload, and one worker's
+  // records must never be able to attach themselves to another's session.
   const resolveSession = async (clientUuid: string | null | undefined) => {
     if (!clientUuid) return null;
     const cached = sessionIds.get(clientUuid);
     if (cached) return cached;
-    const row = await db.workSession.findUnique({
-      where: { clientUuid },
-      select: { id: true },
+    const row = await db.workSession.findFirst({
+      where: { clientUuid, workerId },
+      select: { id: true, lotId: true },
     });
-    if (row) sessionIds.set(clientUuid, row.id);
-    return row?.id ?? null;
+    if (row) sessionIds.set(clientUuid, row);
+    return row ?? null;
   };
 
   for (const op of ops) {
@@ -81,12 +84,35 @@ export async function POST(req: Request) {
   return NextResponse.json(res);
 }
 
+type ResolvedSession = { id: string; lotId: string | null };
+
 type Ctx = {
   workerId: string;
   deviceId?: string;
-  resolveSession: (u: string | null | undefined) => Promise<string | null>;
-  sessionIds: Map<string, string>;
+  resolveSession: (u: string | null | undefined) => Promise<ResolvedSession | null>;
+  sessionIds: Map<string, ResolvedSession>;
 };
+
+/**
+ * A child op (harvest / material / quality) that names a session we cannot find
+ * must NOT be applied unlinked.
+ *
+ * The reference is what ties a quantity to the minutes that produced it. Writing
+ * the row with `workSessionId: null` and reporting `ok` makes the device drop
+ * the op, and nothing ever backfills the link — the quantity then counts towards
+ * the crop's total while its minutes do not, permanently inflating that crop's
+ * 収穫効率, and the worker's 収穫 column reads "—" for a two-hour picking task.
+ * Reporting `failed` instead keeps the op on the device, exactly as END_WORK
+ * already does, so it retries once its START_WORK lands.
+ */
+function unresolvedSession(op: SyncOp): OpResult {
+  return {
+    clientUuid: op.clientUuid,
+    kind: op.kind,
+    status: "failed",
+    error: "session not found — start op not yet applied",
+  };
+}
 
 async function applyOp(op: SyncOp, ctx: Ctx): Promise<OpResult> {
   const { workerId, deviceId } = ctx;
@@ -119,7 +145,7 @@ async function applyOp(op: SyncOp, ctx: Ctx): Promise<OpResult> {
         },
         select: { id: true, lotId: true },
       });
-      ctx.sessionIds.set(op.clientUuid, row.id);
+      ctx.sessionIds.set(op.clientUuid, row);
 
       if (op.assignmentId) {
         await db.workAssignment.updateMany({
@@ -148,19 +174,20 @@ async function applyOp(op: SyncOp, ctx: Ctx): Promise<OpResult> {
     }
 
     case "END_WORK": {
-      const existing = await db.workSession.findUnique({
-        where: { clientUuid: op.clientUuid },
+      // END_WORK now carries its own clientUuid and names its session in
+      // `sessionClientUuid`. Ops queued by an older build put the session's uuid
+      // in `clientUuid` and have no `sessionClientUuid`, so fall back to it —
+      // those rows may still be sitting on a handset that has not been opened.
+      const sessionUuid = op.sessionClientUuid ?? op.clientUuid;
+      const existing = await db.workSession.findFirst({
+        // Scoped to the caller — see `resolveSession`.
+        where: { clientUuid: sessionUuid, workerId },
         select: { id: true, startedAt: true, status: true, assignmentId: true },
       });
       if (!existing) {
         // The START_WORK op is presumably still queued behind a failure. Report
         // failure so the device keeps this op and retries after the start lands.
-        return {
-          clientUuid: op.clientUuid,
-          kind: op.kind,
-          status: "failed",
-          error: "session not found — start op not yet applied",
-        };
+        return unresolvedSession(op);
       }
 
       const endedAt = new Date(op.endedAt);
@@ -200,13 +227,31 @@ async function applyOp(op: SyncOp, ctx: Ctx): Promise<OpResult> {
       });
       if (!lot) throw new Error(`unknown lot ${op.lotId}`);
 
+      const session = await ctx.resolveSession(op.sessionClientUuid);
+      if (op.sessionClientUuid && !session) return unresolvedSession(op);
+
+      // A harvest session with no lot is not meaningful data for a traceability
+      // system, and it breaks every rate: the minutes reach the crop through
+      // `work_sessions.lotId` (an inner join) while the quantity reaches it
+      // through `harvest_records.lotId`, so a lotless session contributes
+      // harvest with no time behind it and overstates that crop's 収穫効率.
+      // START_WORK is allowed to omit the lot — the worker may pick the bed
+      // after starting — so adopt the lot the harvest itself names.
+      if (session && session.lotId == null) {
+        await db.workSession.updateMany({
+          where: { id: session.id, lotId: null },
+          data: { lotId: op.lotId },
+        });
+        session.lotId = op.lotId;
+      }
+
       const harvestedAt = new Date(op.harvestedAt);
       const row = await db.harvestRecord.upsert({
         where: { clientUuid: op.clientUuid },
         update: {},
         create: {
           clientUuid: op.clientUuid,
-          workSessionId: await ctx.resolveSession(op.sessionClientUuid),
+          workSessionId: session?.id ?? null,
           workerId,
           houseId: op.houseId,
           lotId: op.lotId,
@@ -232,6 +277,9 @@ async function applyOp(op: SyncOp, ctx: Ctx): Promise<OpResult> {
       });
       if (!material) throw new Error(`unknown material ${op.materialId}`);
 
+      const session = await ctx.resolveSession(op.sessionClientUuid);
+      if (op.sessionClientUuid && !session) return unresolvedSession(op);
+
       const appliedAt = new Date(op.appliedAt);
 
       // Unlike the other ops this one has a side effect — it draws down stock —
@@ -252,7 +300,7 @@ async function applyOp(op: SyncOp, ctx: Ctx): Promise<OpResult> {
           db.materialUsage.create({
             data: {
               clientUuid: op.clientUuid,
-              workSessionId: await ctx.resolveSession(op.sessionClientUuid),
+              workSessionId: session?.id ?? null,
               materialId: op.materialId,
               workerId,
               houseId: op.houseId,
@@ -296,6 +344,9 @@ async function applyOp(op: SyncOp, ctx: Ctx): Promise<OpResult> {
     }
 
     case "QUALITY": {
+      const session = await ctx.resolveSession(op.sessionClientUuid);
+      if (op.sessionClientUuid && !session) return unresolvedSession(op);
+
       const occurredAt = new Date(op.occurredAt);
       const row = await db.qualityIssue.upsert({
         where: { clientUuid: op.clientUuid },
@@ -304,7 +355,7 @@ async function applyOp(op: SyncOp, ctx: Ctx): Promise<OpResult> {
           clientUuid: op.clientUuid,
           houseId: op.houseId,
           lotId: op.lotId ?? null,
-          workSessionId: await ctx.resolveSession(op.sessionClientUuid),
+          workSessionId: session?.id ?? null,
           reportedById: workerId,
           workDate: workDate(occurredAt),
           occurredAt,

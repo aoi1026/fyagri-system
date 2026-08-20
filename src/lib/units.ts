@@ -42,9 +42,20 @@ export function toKg(quantity: number, unitToKg: number): number {
   return Math.round(quantity * unitToKg * 1000) / 1000;
 }
 
-/** Rate per hour from a quantity and a minute count. Null when time is unusable. */
+/**
+ * Rate per hour from a quantity and a minute count. Null when either side of the
+ * ratio is unusable.
+ *
+ * Both guards matter. A missing denominator is obvious; a missing *numerator* is
+ * the subtle one — minutes logged with no harvest recorded yields a literal 0,
+ * which looks like a measurement ("this person picked nothing per hour") when it
+ * is in fact the absence of one. Downstream that 0 becomes a real −100% 前月比
+ * badge and a marker pinned below the whole farm, which is precisely the scoring
+ * this system is designed not to do. Null renders as "—" everywhere instead.
+ */
 export function ratePerHour(quantity: number, minutes: number | null | undefined): number | null {
   if (!minutes || minutes <= 0) return null;
+  if (!quantity || quantity <= 0) return null;
   return quantity / (minutes / 60);
 }
 

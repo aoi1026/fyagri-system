@@ -17,9 +17,26 @@ export function workDateKey(instant: Date = new Date()): string {
   return formatInTimeZone(instant, TZ, "yyyy-MM-dd");
 }
 
-/** Convert a "YYYY-MM-DD" key into the UTC-midnight Date that Prisma stores. */
+/**
+ * Convert a "YYYY-MM-DD" key into the UTC-midnight Date that Prisma stores in a
+ * `@db.Date` column. Use this ONLY against date columns (`workDate`).
+ *
+ * For a `timestamp` column holding a real instant (`appliedAt`, `startedAt`,
+ * `harvestedAt`) this is the wrong value: UTC midnight is 09:00 JST, so a
+ * `gte` bound built from it silently drops that morning's records. Use
+ * `dateKeyToInstant` there. The two functions exist separately because one name
+ * serving both column types is exactly how that bug gets written.
+ */
 export function dateKeyToUtc(key: string): Date {
   return new Date(`${key}T00:00:00.000Z`);
+}
+
+/**
+ * Convert a "YYYY-MM-DD" JST work-date key into the instant JST midnight
+ * actually is — the correct lower bound for a `timestamp` column.
+ */
+export function dateKeyToInstant(key: string): Date {
+  return fromZonedTime(`${key}T00:00:00`, TZ);
 }
 
 /** UTC-midnight Date for the JST work date of an instant. */

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { workDate } from "@/lib/date";
+import { sendJson } from "@/lib/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
  * (~300 houses ≈ 120 KB of JSON) and is cached in IndexedDB. Refreshed on every
  * app open; stale data is still served when the network is gone.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
@@ -85,8 +86,29 @@ export async function GET() {
       }),
     ]);
 
-  return NextResponse.json(
-    { worker, crops, taskTypes, houses, materials, assignments, openSessions, generatedAt: new Date().toISOString() },
-    { headers: { "cache-control": "no-store" } },
+  // `no-cache` (revalidate every time), NOT `no-store` (never keep it at all).
+  // The payload is ~130 KB of master data that changes about once a month, and
+  // `no-store` made it impossible for a phone to ever ask "has this changed?" —
+  // so every app open re-downloaded the house list in full to learn nothing.
+  // With a validator the same question costs a few hundred bytes.
+  //
+  // The per-worker parts (assignments, openSessions) are ~1% of the bytes and DO
+  // change during the day; they are inside the hashed body, so a 304 is only
+  // ever returned when nothing at all changed. Vary on cookie so two workers
+  // sharing a handset can never be served each other's plan out of the cache.
+  //
+  // `generatedAt` moved to a header on purpose: in the body it changed on every
+  // request and would have defeated the validator single-handedly.
+  return sendJson(
+    req,
+    { worker, crops, taskTypes, houses, materials, assignments, openSessions },
+    {
+      etag: true,
+      headers: {
+        "cache-control": "private, no-cache, must-revalidate",
+        vary: "cookie",
+        "x-generated-at": new Date().toISOString(),
+      },
+    },
   );
 }

@@ -44,7 +44,12 @@ export type Bootstrap = {
     id: string; clientUuid: string; houseId: string; lotId: string | null;
     taskTypeId: string; startedAt: string;
   }[];
-  generatedAt: string;
+  /**
+   * Optional: served as the `x-generated-at` response header rather than in the
+   * body, so the body's ETag only changes when the data does. Older cached
+   * payloads may still carry it.
+   */
+  generatedAt?: string;
 };
 
 const KEY = "bootstrap";

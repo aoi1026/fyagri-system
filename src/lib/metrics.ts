@@ -136,100 +136,188 @@ export type RateDistribution = {
   mean: number;
 };
 
+/**
+ * Minimum logged minutes before a worker's rate for a crop is treated as a
+ * measurement at all. One floor, used in two places that must agree: who gets
+ * into the peer band, and whether a worker's own line may be compared against
+ * that band. Comparing someone against a distribution they were excluded from
+ * contributing to is how a ten-minute task becomes a permanent verdict.
+ */
+export const MIN_RATE_MINUTES = 30;
+
+/**
+ * Quantiles by linear interpolation between the two bracketing order statistics
+ * (the standard "type 7" definition, as in R and numpy).
+ *
+ * The obvious floor-based nearest-rank version is wrong at the small sample
+ * sizes this farm actually produces: for n = 3 it makes p75 equal the median and
+ * p25 equal the minimum, which collapses RateBand's floating middle-half band
+ * onto the left edge and makes it read as a progress bar — the one misreading
+ * that component exists to prevent. A crop picked by three or four people is
+ * completely normal here, so this is the common case, not an edge case.
+ */
+function quantile(sorted: number[], p: number): number {
+  const i = p * (sorted.length - 1);
+  const lo = Math.floor(i);
+  const hi = Math.ceil(i);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
+}
+
+function describe(sorted: number[]): RateDistribution | null {
+  if (sorted.length === 0) return null;
+  return {
+    count: sorted.length,
+    min: sorted[0],
+    p25: quantile(sorted, 0.25),
+    median: quantile(sorted, 0.5),
+    p75: quantile(sorted, 0.75),
+    max: sorted[sorted.length - 1],
+    mean: sorted.reduce((a, b) => a + b, 0) / sorted.length,
+  };
+}
+
+/**
+ * Distributions for several crops in ONE query.
+ *
+ * This is farm-wide work — every worker's rows for the period — and it used to
+ * be issued once per crop, per page view, recomputing an identical result for
+ * every worker whose page a manager opened. Grouping by crop makes the cost
+ * independent of how many crops a worker touched.
+ */
+export async function cropRateDistributions(
+  cropIds: string[],
+  fromKey: string,
+  toKey: string,
+  minMinutes = MIN_RATE_MINUTES,
+): Promise<Map<string, RateDistribution>> {
+  const out = new Map<string, RateDistribution>();
+  if (cropIds.length === 0) return out;
+
+  const ids = Prisma.join(cropIds);
+  const rows = await db.$queryRaw<{ cropId: string; rate: number }[]>(Prisma.sql`
+    WITH q AS (
+      SELECT l."cropId" AS crop, hr."workerId" AS w, SUM(hr.quantity) AS qty
+      FROM harvest_records hr
+      JOIN cultivation_lots l ON l.id = hr."lotId"
+      WHERE l."cropId" IN (${ids})
+        AND hr."workDate" BETWEEN ${fromKey}::date AND ${toKey}::date
+      GROUP BY 1, 2
+    ),
+    m AS (
+      SELECT l."cropId" AS crop, ws."workerId" AS w, SUM(ws."durationMin") AS mins
+      FROM work_sessions ws
+      JOIN cultivation_lots l ON l.id = ws."lotId"
+      JOIN task_types tt      ON tt.id = ws."taskTypeId"
+      WHERE l."cropId" IN (${ids})
+        AND ws."workDate" BETWEEN ${fromKey}::date AND ${toKey}::date
+        AND tt.category = 'HARVEST'::"TaskCategory"
+        AND ws.status   = 'COMPLETED'::"WorkStatus"
+      GROUP BY 1, 2
+    )
+    SELECT q.crop AS "cropId", (q.qty / (m.mins / 60.0))::float AS rate
+    FROM q JOIN m ON m.w = q.w AND m.crop = q.crop
+    WHERE m.mins >= ${minMinutes} AND q.qty > 0
+    ORDER BY q.crop, rate
+  `);
+
+  const byCrop = new Map<string, number[]>();
+  for (const r of rows) {
+    const arr = byCrop.get(r.cropId) ?? [];
+    arr.push(Number(r.rate));
+    byCrop.set(r.cropId, arr);
+  }
+  for (const [cropId, values] of byCrop) {
+    // ORDER BY above already sorts within a crop, but sort defensively: the
+    // percentile helpers are only correct on sorted input.
+    const d = describe(values.slice().sort((a, b) => a - b));
+    if (d) out.set(cropId, d);
+  }
+  return out;
+}
+
 export async function cropRateDistribution(
   cropId: string,
   fromKey: string,
   toKey: string,
-  minMinutes = 30,
+  minMinutes = MIN_RATE_MINUTES,
 ): Promise<RateDistribution | null> {
-  const from = fromKey;
-  const to = toKey;
-
-  const rows = await db.$queryRaw<{ rate: number }[]>(Prisma.sql`
-    WITH q AS (
-      SELECT hr."workerId" AS w, SUM(hr.quantity) AS qty
-      FROM harvest_records hr
-      JOIN cultivation_lots l ON l.id = hr."lotId"
-      WHERE l."cropId" = ${cropId} AND hr."workDate" BETWEEN ${from}::date AND ${to}::date
-      GROUP BY hr."workerId"
-    ),
-    m AS (
-      SELECT ws."workerId" AS w, SUM(ws."durationMin") AS mins
-      FROM work_sessions ws
-      JOIN cultivation_lots l ON l.id = ws."lotId"
-      JOIN task_types tt      ON tt.id = ws."taskTypeId"
-      WHERE l."cropId" = ${cropId}
-        AND ws."workDate" BETWEEN ${from}::date AND ${to}::date
-        AND tt.category = 'HARVEST'::"TaskCategory"
-        AND ws.status   = 'COMPLETED'::"WorkStatus"
-      GROUP BY ws."workerId"
-    )
-    SELECT (q.qty / (m.mins / 60.0))::float AS rate
-    FROM q JOIN m ON m.w = q.w
-    WHERE m.mins >= ${minMinutes}
-    ORDER BY rate
-  `);
-
-  if (rows.length === 0) return null;
-  const v = rows.map((r) => Number(r.rate));
-  const at = (p: number) => v[Math.min(v.length - 1, Math.floor(p * (v.length - 1)))];
-
-  return {
-    count: v.length,
-    min: v[0],
-    p25: at(0.25),
-    median: at(0.5),
-    p75: at(0.75),
-    max: v[v.length - 1],
-    mean: v.reduce((a, b) => a + b, 0) / v.length,
-  };
+  const m = await cropRateDistributions([cropId], fromKey, toKey, minMinutes);
+  return m.get(cropId) ?? null;
 }
 
 /** Daily rate series for one worker and crop — the 推移 sparkline. */
 export type TrendPoint = { date: string; quantity: number; minutes: number; rate: number | null };
+
+/** Trends for several crops in one query — see `cropRateDistributions`. */
+export async function workerCropTrends(
+  workerId: string,
+  cropIds: string[],
+  days = 14,
+): Promise<Map<string, TrendPoint[]>> {
+  const keys = recentDateKeys(days);
+  const out = new Map<string, TrendPoint[]>();
+  if (cropIds.length === 0) return out;
+
+  const from = keys[0];
+  const to = keys[keys.length - 1];
+  const ids = Prisma.join(cropIds);
+
+  const rows = await db.$queryRaw<{ cropId: string; d: Date; qty: number; mins: number }[]>(Prisma.sql`
+    WITH q AS (
+      SELECT l."cropId" AS crop, hr."workDate" AS d, SUM(hr.quantity) AS qty
+      FROM harvest_records hr
+      JOIN cultivation_lots l ON l.id = hr."lotId"
+      WHERE hr."workerId" = ${workerId} AND l."cropId" IN (${ids})
+        AND hr."workDate" BETWEEN ${from}::date AND ${to}::date
+      GROUP BY 1, 2
+    ),
+    m AS (
+      SELECT l."cropId" AS crop, ws."workDate" AS d, SUM(ws."durationMin") AS mins
+      FROM work_sessions ws
+      JOIN cultivation_lots l ON l.id = ws."lotId"
+      JOIN task_types tt      ON tt.id = ws."taskTypeId"
+      WHERE ws."workerId" = ${workerId} AND l."cropId" IN (${ids})
+        AND ws."workDate" BETWEEN ${from}::date AND ${to}::date
+        AND tt.category = 'HARVEST'::"TaskCategory"
+        AND ws.status   = 'COMPLETED'::"WorkStatus"
+      GROUP BY 1, 2
+    )
+    SELECT COALESCE(q.crop, m.crop) AS "cropId",
+           COALESCE(q.d, m.d)       AS d,
+           COALESCE(q.qty, 0)::float  AS qty,
+           COALESCE(m.mins, 0)::float AS mins
+    FROM q FULL OUTER JOIN m ON m.d = q.d AND m.crop = q.crop
+  `);
+
+  const byCropDate = new Map<string, { qty: number; mins: number }>();
+  for (const r of rows) {
+    byCropDate.set(`${r.cropId}|${r.d.toISOString().slice(0, 10)}`, {
+      qty: Number(r.qty),
+      mins: Number(r.mins),
+    });
+  }
+
+  for (const cropId of cropIds) {
+    out.set(
+      cropId,
+      keys.map((date) => {
+        const r = byCropDate.get(`${cropId}|${date}`);
+        const quantity = r?.qty ?? 0;
+        const minutes = r?.mins ?? 0;
+        return { date, quantity, minutes, rate: ratePerHour(quantity, minutes) };
+      }),
+    );
+  }
+  return out;
+}
 
 export async function workerCropTrend(
   workerId: string,
   cropId: string,
   days = 14,
 ): Promise<TrendPoint[]> {
-  const keys = recentDateKeys(days);
-  const from = keys[0];
-  const to = keys[keys.length - 1];
-
-  const rows = await db.$queryRaw<{ d: Date; qty: number; mins: number }[]>(Prisma.sql`
-    WITH q AS (
-      SELECT hr."workDate" AS d, SUM(hr.quantity) AS qty
-      FROM harvest_records hr
-      JOIN cultivation_lots l ON l.id = hr."lotId"
-      WHERE hr."workerId" = ${workerId} AND l."cropId" = ${cropId}
-        AND hr."workDate" BETWEEN ${from}::date AND ${to}::date
-      GROUP BY hr."workDate"
-    ),
-    m AS (
-      SELECT ws."workDate" AS d, SUM(ws."durationMin") AS mins
-      FROM work_sessions ws
-      JOIN cultivation_lots l ON l.id = ws."lotId"
-      JOIN task_types tt      ON tt.id = ws."taskTypeId"
-      WHERE ws."workerId" = ${workerId} AND l."cropId" = ${cropId}
-        AND ws."workDate" BETWEEN ${from}::date AND ${to}::date
-        AND tt.category = 'HARVEST'::"TaskCategory"
-        AND ws.status   = 'COMPLETED'::"WorkStatus"
-      GROUP BY ws."workDate"
-    )
-    SELECT COALESCE(q.d, m.d) AS d,
-           COALESCE(q.qty, 0)::float  AS qty,
-           COALESCE(m.mins, 0)::float AS mins
-    FROM q FULL OUTER JOIN m ON m.d = q.d
-  `);
-
-  const byDate = new Map(rows.map((r) => [r.d.toISOString().slice(0, 10), r]));
-  return keys.map((date) => {
-    const r = byDate.get(date);
-    const quantity = r ? Number(r.qty) : 0;
-    const minutes = r ? Number(r.mins) : 0;
-    return { date, quantity, minutes, rate: ratePerHour(quantity, minutes) };
-  });
+  const m = await workerCropTrends(workerId, [cropId], days);
+  return m.get(cropId) ?? [];
 }
 
 /** Everything the worker's own "マイページ" and the admin's per-worker view need. */
@@ -260,33 +348,47 @@ export async function workerProductivity(
   const prevBy = new Map(prevMine.map((c) => [c.cropId, c]));
   const farmBy = new Map(farm.map((c) => [c.cropId, c]));
 
-  return Promise.all(
-    mine
-      .filter((c) => c.quantity > 0 || c.minutes > 0)
-      .map(async (crop) => {
-        const prevRate = prevBy.get(crop.cropId)?.rate ?? null;
-        const farmRate = farmBy.get(crop.cropId)?.rate ?? null;
-        const [distribution, trend] = await Promise.all([
-          cropRateDistribution(crop.cropId, from, to),
-          workerCropTrend(workerId, crop.cropId, opts.trendDays ?? 14),
-        ]);
-        return {
-          crop,
-          prevRate,
-          farmRate,
-          momDelta: pctDelta(crop.rate, prevRate),
-          vsFarmDelta: pctDelta(crop.rate, farmRate),
-          distribution,
-          trend,
-        };
-      }),
-  );
+  // Keep a crop line when the worker actually harvested something, or when they
+  // spent a real amount of time on it. What is deliberately excluded is the one
+  // combination that cannot produce a meaning: a couple of logged minutes with
+  // no harvest at all — an aborted or mistaken task, which used to render as a
+  // rate of 0 with two −100% badges against it.
+  const lines = mine.filter((c) => c.quantity > 0 || c.minutes >= MIN_RATE_MINUTES);
+
+  // Two grouped queries for every crop, instead of two per crop.
+  const cropIds = lines.map((c) => c.cropId);
+  const [distributions, trends] = await Promise.all([
+    cropRateDistributions(cropIds, from, to),
+    workerCropTrends(workerId, cropIds, opts.trendDays ?? 14),
+  ]);
+
+  return lines.map((crop) => {
+    const prevRate = prevBy.get(crop.cropId)?.rate ?? null;
+    const farmRate = farmBy.get(crop.cropId)?.rate ?? null;
+    // Only show the peer band to someone who would have qualified for it. The
+    // band excludes anyone under MIN_RATE_MINUTES so a ten-minute picker cannot
+    // distort the median; showing that same person their marker against it
+    // would score them against a distribution they were excluded from.
+    const qualifies = crop.rate != null && crop.minutes >= MIN_RATE_MINUTES;
+    return {
+      crop,
+      prevRate,
+      farmRate,
+      momDelta: pctDelta(crop.rate, prevRate),
+      vsFarmDelta: pctDelta(crop.rate, farmRate),
+      distribution: qualifies ? distributions.get(crop.cropId) ?? null : null,
+      trend: trends.get(crop.cropId) ?? [],
+    };
+  });
 }
 
 /** Today's farm-wide operating picture for the admin dashboard. */
 export type DailySummary = {
   dateKey: string;
+  /** Workers with a session open RIGHT NOW — the "who is out there" figure. */
   activeWorkers: number;
+  /** Distinct workers with any session today, finished or not. */
+  workersToday: number;
   activeSessions: number;
   completedSessions: number;
   totalMinutes: number;
@@ -296,12 +398,10 @@ export type DailySummary = {
 };
 
 export async function dailySummary(dateKey = workDateKey()): Promise<DailySummary> {
-  const d = dateKeyToUtc(dateKey);
-
-  const [sessions, harvest, openIssues] = await Promise.all([
+  const [sessions, harvest, openIssues, counts] = await Promise.all([
     db.workSession.groupBy({
       by: ["status"],
-      where: { workDate: d },
+      where: { workDate: dateKeyToUtc(dateKey) },
       _count: { _all: true },
       _sum: { durationMin: true },
     }),
@@ -319,19 +419,32 @@ export async function dailySummary(dateKey = workDateKey()): Promise<DailySummar
       `,
     ),
     db.qualityIssue.count({ where: { status: { in: ["OPEN", "INVESTIGATING"] } } }),
+    // Three scalars, counted in the database. This used to be a findMany over
+    // every session row of the day, materialised in JS purely to size two Sets.
+    db.$queryRaw<{ active_workers: bigint; workers_today: bigint; houses_touched: bigint }[]>(
+      Prisma.sql`
+        SELECT
+          COUNT(DISTINCT "workerId") FILTER (WHERE status = 'ACTIVE'::"WorkStatus") AS active_workers,
+          COUNT(DISTINCT "workerId") AS workers_today,
+          COUNT(DISTINCT "houseId")  AS houses_touched
+        FROM work_sessions
+        WHERE "workDate" = ${dateKey}::date
+      `,
+    ),
   ]);
 
-  const distinct = await db.workSession.findMany({
-    where: { workDate: d },
-    select: { workerId: true, houseId: true },
-  });
-
   const byStatus = (s: string) => sessions.find((x) => x.status === s);
+  const c = counts[0];
 
   return {
     dateKey,
-    activeWorkers: new Set(distinct.map((s) => s.workerId)).size,
-    housesTouched: new Set(distinct.map((s) => s.houseId)).size,
+    // "稼働中の作業者" means the people who are out on a job at this moment, so
+    // it counts only ACTIVE sessions. Without the status filter this counted
+    // everyone who worked at all today and contradicted both its own sub-line
+    // and the 作業中 table directly beneath it — by 45 people on a normal day.
+    activeWorkers: Number(c?.active_workers ?? 0),
+    workersToday: Number(c?.workers_today ?? 0),
+    housesTouched: Number(c?.houses_touched ?? 0),
     activeSessions: byStatus("ACTIVE")?._count._all ?? 0,
     completedSessions: byStatus("COMPLETED")?._count._all ?? 0,
     totalMinutes: sessions.reduce((a, s) => a + (s._sum.durationMin ?? 0), 0),
@@ -356,7 +469,17 @@ export type PhiWarning = {
   registrationNo: string | null;
   appliedAt: Date;
   preHarvestDays: number;
+  /** The instant the PHI window closes. */
   safeFrom: Date;
+  /**
+   * The JST calendar date from which the crop may be shipped, ready to print.
+   *
+   * Always display this, never `safeFrom.toISOString().slice(0,10)`: `appliedAt`
+   * is an instant, so its UTC calendar date is the *previous* day for anything
+   * sprayed before 09:00 JST — which is when spraying is actually done, before
+   * the heat. Understating a withholding period is a food-safety error.
+   */
+  safeFromKey: string;
   daysRemaining: number;
 };
 
@@ -383,6 +506,7 @@ export async function phiWarnings(lotId: string, at: Date = new Date()): Promise
         appliedAt: u.appliedAt,
         preHarvestDays: phi,
         safeFrom,
+        safeFromKey: workDateKey(safeFrom),
         daysRemaining: Math.ceil((safeFrom.getTime() - at.getTime()) / 86_400_000),
       });
     }

@@ -416,6 +416,8 @@ async function main() {
     clientUuid: string; workerId: string; houseId: string; lotId: string;
     workDate: Date; harvestedAt: Date; quantity: number; unit: never;
     quantityKg: number; grade: never; containers: number;
+    /** The session that produced this row; resolved to an id after insert. */
+    sessionUuid: string;
   }[] = [];
   const usages: Record<string, unknown>[] = [];
   const issues: Record<string, unknown>[] = [];
@@ -478,6 +480,10 @@ async function main() {
 
           harvests.push({
             clientUuid: uuid("hv"),
+            // The link the real app writes from the phone. Without it the 収穫
+            // column on every worker's work log reads "—" forever, on the same
+            // screen that reports their kg/h — the demo data must be coherent.
+            sessionUuid: sUuid,
             workerId: w.id, houseId: lot.houseId, lotId: lot.id,
             workDate: day,
             harvestedAt: new Date(startedAt.getTime() + durationMin * 60_000 * 0.8),
@@ -535,7 +541,20 @@ async function main() {
   };
 
   await chunk(sessions, (b) => db.workSession.createMany({ data: b as never }));
-  await chunk(harvests, (b) => db.harvestRecord.createMany({ data: b as never }));
+
+  // createMany cannot return the generated ids, so read them back by the client
+  // uuid the rows were seeded with and attach each harvest to its session.
+  const sessionIdByUuid = new Map(
+    (await db.workSession.findMany({ select: { id: true, clientUuid: true } })).map((s) => [
+      s.clientUuid,
+      s.id,
+    ]),
+  );
+  const harvestRows = harvests.map(({ sessionUuid, ...h }) => ({
+    ...h,
+    workSessionId: sessionIdByUuid.get(sessionUuid) ?? null,
+  }));
+  await chunk(harvestRows, (b) => db.harvestRecord.createMany({ data: b as never }));
   await chunk(usages, (b) => db.materialUsage.createMany({ data: b as never }));
   await chunk(issues, (b) => db.qualityIssue.createMany({ data: b as never }));
 

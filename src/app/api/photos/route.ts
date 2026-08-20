@@ -4,13 +4,21 @@ import type { PhotoKind } from "@prisma/client";
 import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { workDate, workDateKey } from "@/lib/date";
-import { extFor, photoKey, putObject } from "@/lib/storage";
+import { delObject, extFor, photoKey, putObject } from "@/lib/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const KINDS: PhotoKind[] = ["HARVEST", "QUALITY", "GROWTH", "MATERIAL", "OTHER"];
+
+/**
+ * Exactly what `crypto.randomUUID()` and the plain-HTTP `newUuid()` fallback
+ * produce. A length check alone is not enough: this value becomes a storage path
+ * segment, and `../<date>/<other-uuid>` is longer than 8 characters and resolves
+ * to a real key inside the storage root — one worker overwriting another's photo.
+ */
+const CLIENT_UUID = /^[A-Za-z0-9_-]{8,64}$/;
 
 /**
  * Photo upload, kept off the /api/sync batch path on purpose: a 3 MB JPEG must
@@ -21,15 +29,23 @@ export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const form = await req.formData();
+  // A malformed multipart body is a bad request, not a server error — and the
+  // device must be told so, because 5xx and 4xx retry very differently.
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return NextResponse.json({ error: "invalid multipart body" }, { status: 400 });
+  }
+
   const file = form.get("file");
   const clientUuid = String(form.get("clientUuid") ?? "");
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "file required" }, { status: 400 });
   }
-  if (!clientUuid || clientUuid.length < 8) {
-    return NextResponse.json({ error: "clientUuid required" }, { status: 400 });
+  if (!CLIENT_UUID.test(clientUuid)) {
+    return NextResponse.json({ error: "invalid clientUuid" }, { status: 400 });
   }
   if (file.size > MAX_BYTES) {
     return NextResponse.json({ error: "file too large" }, { status: 413 });
@@ -66,8 +82,13 @@ export async function POST(req: Request) {
   const sessionUuid = str("sessionClientUuid");
   const qualityUuid = str("qualityClientUuid");
   const [ws, qi] = await Promise.all([
+    // Scoped to the uploader: a session reference is just a form field, and a
+    // photo must not be able to attach itself to another worker's session.
     sessionUuid
-      ? db.workSession.findUnique({ where: { clientUuid: sessionUuid }, select: { id: true } })
+      ? db.workSession.findFirst({
+          where: { clientUuid: sessionUuid, workerId: session.sub },
+          select: { id: true },
+        })
       : null,
     qualityUuid
       ? db.qualityIssue.findUnique({ where: { clientUuid: qualityUuid }, select: { id: true } })
@@ -106,6 +127,11 @@ export async function POST(req: Request) {
       });
       if (winner) return NextResponse.json({ ok: true, ...winner });
     }
+    // The row never landed, so nothing will ever reference this blob. The write
+    // order stays blob-then-row on purpose — a row whose image is missing is a
+    // broken record, while an orphan blob is merely litter — so clean up the
+    // litter here rather than inverting the order.
+    await delObject(key);
     throw err;
   }
 }

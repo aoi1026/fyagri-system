@@ -509,6 +509,9 @@ model HarvestRecord {
   @@index([workDate, houseId])
   @@index([lotId, workDate])
   @@index([workDate, grade])
+  /// ハウス台帳は harvestedAt（instant）で絞り込むため、workDate 先頭の索引では
+  /// 全索引走査になる。最も成長の速いテーブルなので専用索引を持たせる。
+  @@index([houseId, harvestedAt])
   @@map("harvest_records")
 }
 
@@ -551,6 +554,11 @@ model MaterialUsage {
   @@index([workDate, houseId])
   @@index([lotId, appliedAt])
   @@index([materialId, appliedAt])
+  /// 実際の読み出しは全て appliedAt（instant）基準。ハウス台帳は houseId+appliedAt、
+  /// 資材一覧と GAP 出力は appliedAt のみで絞り込むため、この2本が無いと
+  /// 剪定されない監査台帳に対して毎回シーケンシャルスキャンになる。
+  @@index([houseId, appliedAt])
+  @@index([appliedAt])
   @@map("material_usages")
 }
 

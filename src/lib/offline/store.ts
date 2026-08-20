@@ -41,6 +41,13 @@ export type PhotoRow = {
   createdAt: number;
   attempts: number;
   nextAttemptAt: number;
+  /**
+   * Absent/"pending" while it is still being retried; "failed" once the server
+   * has refused it outright or the retry budget is spent. A parked row is kept,
+   * never deleted — the queue is the only copy of the image.
+   */
+  status?: OutboxStatus;
+  lastError?: string;
 };
 
 export type RefRow = { key: string; value: unknown; updatedAt: number };
@@ -111,7 +118,12 @@ export async function getRef<T>(key: string, maxAgeMs = 24 * 3600_000): Promise<
  */
 export async function cachedFetch<T>(url: string, key: string, maxAgeMs?: number): Promise<T | null> {
   try {
-    const res = await fetch(url, { cache: "no-store" });
+    // `default`, not `no-store`: the reference endpoints send a validator and
+    // `cache-control: no-cache`, so the browser still revalidates on every call
+    // but a 304 costs a few hundred bytes instead of re-downloading 130 KB of
+    // master data that changes about once a month. `no-store` made that
+    // impossible by construction — the response was never kept to validate.
+    const res = await fetch(url, { cache: "default" });
     if (res.ok) {
       const data = (await res.json()) as T;
       await putRef(key, data);
