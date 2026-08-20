@@ -1,8 +1,10 @@
 "use client";
 
 import { useId } from "react";
+import type { Lang } from "@prisma/client";
 import { fmtNum } from "@/lib/units";
 import type { TrendPoint } from "@/lib/metrics";
+import { useChartDict } from "./chart-i18n";
 
 /**
  * Hand-rolled SVG trend line. No chart library on the field bundle — Recharts
@@ -21,13 +23,18 @@ import type { TrendPoint } from "@/lib/metrics";
  * instead. The viewBox height equals the CSS height, so a y in user units is
  * already a y in px and the two coordinate systems line up exactly — the dots
  * land on the line, perfectly round and crisp at any device pixel ratio.
+ *
+ * Every string it says — the accessible name, the composed description and the
+ * empty state — comes from ./chart-i18n, because this renders on /m/me in the
+ * worker's own language and used to answer in Japanese regardless.
  */
 export function Sparkline({
   points,
   color,
   height = 56,
   showExtremes = true,
-  label = "作業効率の推移",
+  label,
+  lang,
 }: {
   points: TrendPoint[];
   color: string;
@@ -35,11 +42,18 @@ export function Sparkline({
   /** Hollow rings on the best and worst logged day. Suppressed automatically
    *  when there are too few days for them to mean anything. */
   showExtremes?: boolean;
+  /** Accessible name for the chart. Defaults to the localized "trend" phrase. */
   label?: string;
+  /** The reader's language. Optional: without it the chart follows <html lang>,
+   *  which the root layout sets from the session. Pass it from a server
+   *  component that already has the session to get it right in the first paint. */
+  lang?: Lang;
 }) {
   // React's generated ids carry punctuation that has no business inside a
   // `url(#…)` fragment reference; strip it so the fill resolves everywhere.
   const gradientId = `spark-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const d = useChartDict(lang);
+  const name = label ?? d.trend;
 
   const n = points.length;
   const W = 100;
@@ -84,9 +98,9 @@ export function Sparkline({
         className="flex items-center justify-center rounded-input border border-dashed border-line-strong bg-canvas"
         style={{ height }}
         role="img"
-        aria-label={`${label} — 記録なし`}
+        aria-label={`${name} — ${d.noRecord}`}
       >
-        <span className="text-xs font-bold text-muted">記録なし</span>
+        <span className="text-xs font-bold text-muted">{d.noRecord}</span>
       </div>
     );
   }
@@ -103,14 +117,14 @@ export function Sparkline({
   const isolated = runs.filter((r) => r.length === 1).map((r) => r[0]);
 
   const srLabel = [
-    label,
-    `${logged.length}日分`,
-    `最新 ${fmtNum(latest.rate)}`,
-    flat ? null : `最高 ${fmtNum(max)}`,
-    flat ? null : `最低 ${fmtNum(min)}`,
+    name,
+    d.days(logged.length),
+    `${d.latest} ${fmtNum(latest.rate)}`,
+    flat ? null : `${d.highest} ${fmtNum(max)}`,
+    flat ? null : `${d.lowest} ${fmtNum(min)}`,
   ]
     .filter(Boolean)
-    .join("、");
+    .join(d.sep);
 
   return (
     <div className="relative w-full" style={{ height }} role="img" aria-label={srLabel}>
