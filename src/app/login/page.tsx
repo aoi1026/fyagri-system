@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { BrandMark } from "@/components/BrandMark";
 import { getSession } from "@/lib/auth";
 import { canUseAdmin } from "@/lib/session";
 import { LoginForm } from "./LoginForm";
@@ -19,18 +18,14 @@ export default async function LoginPage({
        It is deliberately quiet: one warm brand wash at the top, the lockup, and
        the form. Vertically centred on tall screens, top-aligned once the keypad
        makes the page taller than the viewport (justify-center + min-h-dvh keeps
-       the content scrollable rather than clipped). */
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-section bg-gradient-to-b from-brand-50 to-canvas px-6 py-page">
-      <header className="flex flex-col items-center gap-4 text-center">
-        <div className="flex h-20 w-20 items-center justify-center rounded-3xl border border-line bg-white shadow-raised">
-          <BrandMark size={52} priority />
-        </div>
-        <div>
-          <h1 className="text-3xl font-black text-brand-800">FY agri 農場管理</h1>
-          <p className="mt-1 text-sm font-semibold text-muted">株式会社エフワイアグリ</p>
-        </div>
-      </header>
+       the content scrollable rather than clipped).
 
+       The brand lockup lives inside LoginForm, not here: on a short viewport it
+       collapses into one row that it shares with the language control, and the
+       language control needs the form's state. The padding shrinks with the
+       viewport for the same reason — on a 568px-tall phone, 40px of top and
+       bottom air is 14% of the screen the keypad needs. */
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-gradient-to-b from-brand-50 to-canvas px-4 py-[clamp(0.5rem,2.5svh,2.5rem)] sm:px-6">
       <LoginForm next={next ?? ""} />
     </main>
   );

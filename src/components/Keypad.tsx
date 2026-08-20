@@ -15,6 +15,13 @@
  *            never berry — berry is reserved for destroying saved records.
  * The pad renders identically on the login page and inside a bottom sheet:
  * every key is white-on-strong-border, which holds on both canvas and sheet.
+ *
+ * SIZE. A key is a key, not a slab. The pad is capped at 24rem and centred, so
+ * a wide container (a bottom sheet on a phone held sideways is 844px across)
+ * cannot stretch a 72px-tall key to 255px wide — at that width the digits are
+ * further apart than a thumb can span, which defeats the whole reason the keys
+ * are 72px in the first place. Height is fluid rather than fixed for the same
+ * reason in the other axis: see the note on KEY.
  */
 
 type Props = {
@@ -29,8 +36,18 @@ type Props = {
    border and the press scale; these utilities add the "physical" part — the
    key sits on a shadow and drops flat under the finger. `touch-manipulation`
    removes the 300ms double-tap-zoom wait on the KEYS ONLY, so pinch-zoom on
-   the page is untouched (older workers rely on it). */
-const KEY = "keypad-key select-none touch-manipulation shadow-raised active:shadow-none";
+   the page is untouched (older workers rely on it).
+
+   The min-height override is the one concession to short viewports: four rows
+   of 72px keys plus a read-out plus a 96px action do not fit on a 568px-tall
+   phone or on any phone held sideways, and a keypad you have to scroll to is
+   worse than a slightly shorter one. It never goes below 4rem — the 64px floor
+   the design system sets for any field control — and it is back at the full
+   72px by the time the viewport is ~850px tall, which is every modern phone
+   held upright. svh (not dvh) so the keys do not resize as the browser
+   toolbar slides away mid-entry. */
+const KEY =
+  "keypad-key min-h-[clamp(4rem,8.5svh,4.5rem)] select-none touch-manipulation shadow-raised active:shadow-none";
 
 /** A tap that produced a value change should be felt as well as seen — 8ms is a
  *  tick, not a buzz. No-op on iOS and on devices with haptics disabled. */
@@ -77,7 +94,11 @@ export function Keypad({ value, onChange, maxLength = 8, allowDecimal = false, c
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
   return (
-    <div role="group" aria-label="テンキー" className={`grid grid-cols-3 gap-2 ${className ?? ""}`}>
+    <div
+      role="group"
+      aria-label="テンキー"
+      className={`mx-auto grid w-full max-w-sm grid-cols-3 gap-2 ${className ?? ""}`}
+    >
       {keys.map((k) => (
         <button
           key={k}
