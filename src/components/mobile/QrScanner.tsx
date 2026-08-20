@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useApp } from "./AppProvider";
+import { makeLocalT } from "./strings";
 
 /**
  * QR reader with a two-tier strategy.
@@ -14,6 +16,22 @@ import { useEffect, useRef, useState } from "react";
  *
  * Both tiers share one camera stream and one teardown path, because a camera
  * left running is the fastest way to drain a phone a worker needs all shift.
+ *
+ * SIZE. The preview is bounded by its own HEIGHT, not by the page width. It
+ * used to be `aspect-ratio: 3/4` on a container with no cap, so its height was
+ * whatever the page was wide: 1063px in landscape (2.7x the viewport) and
+ * 1303px on an iPad, which put the aiming frame and every status overlay two to
+ * three screens below the fold. A worker who rotated the phone saw a black band
+ * and nothing else — no target, no permission prompt, no error text. The frame
+ * now takes at most 52dvh and turns 4:3 in landscape, so it is always whole on
+ * screen and the fallback control below it stays reachable.
+ *
+ * LANGUAGE. Every string here used to be a Japanese literal even though
+ * cameraPermission and cameraUnavailable existed in all five locales — so a
+ * Vietnamese worker whose camera was denied got a black box, Japanese text, and
+ * a recovery instruction written only in the language they do not have. The
+ * instruction no longer says "下の" either: the 手で選ぶ control now sits above
+ * this frame (see /m/scan), where it is on screen at every size.
  */
 
 type Props = {
@@ -32,6 +50,8 @@ declare global {
 }
 
 export function QrScanner({ onDetect, paused = false }: Props) {
+  const { t, lang } = useApp();
+  const lt = makeLocalT(lang);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<State>("idle");
 
@@ -125,51 +145,67 @@ export function QrScanner({ onDetect, paused = false }: Props) {
     };
   }, []);
 
+  const broken = state === "denied" || state === "unavailable";
+
   return (
-    <div
-      className="relative overflow-hidden rounded-3xl border border-line bg-black shadow-raised"
-      style={{ aspectRatio: "3 / 4" }}
-    >
-      <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
+    // Height-bounded and centred: `aspect-[3/4] h-[...]` on a flex item derives
+    // the WIDTH from the ratio, which is the opposite of the old
+    // width-drives-height behaviour that made this box taller than the screen.
+    <div className="flex justify-center">
+      <div
+        // 46dvh, capped at 26rem: enough of the screen to aim with, small
+        // enough that the frame plus the page's own chrome still fit on the
+        // shortest viewport in the fleet. 4:3 in landscape so the preview stays
+        // wide rather than becoming a slot.
+        className="relative aspect-[3/4] h-[min(46dvh,26rem)] max-w-full overflow-hidden
+                   rounded-3xl border border-line bg-black shadow-raised
+                   landscape:aspect-[4/3]"
+      >
+        <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
 
-      {/* Aiming frame — a target to point at reads better than an instruction. */}
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div className="relative h-3/5 w-4/5">
-          {["top-0 left-0 border-t-8 border-l-8 rounded-tl-2xl",
-            "top-0 right-0 border-t-8 border-r-8 rounded-tr-2xl",
-            "bottom-0 left-0 border-b-8 border-l-8 rounded-bl-2xl",
-            "bottom-0 right-0 border-b-8 border-r-8 rounded-br-2xl"].map((c) => (
-            <span key={c} className={`absolute h-12 w-12 border-white/90 ${c}`} />
-          ))}
+        {/* Aiming frame — a target to point at reads better than an instruction. */}
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="relative h-3/5 w-4/5">
+            {["top-0 left-0 border-t-8 border-l-8 rounded-tl-2xl",
+              "top-0 right-0 border-t-8 border-r-8 rounded-tr-2xl",
+              "bottom-0 left-0 border-b-8 border-l-8 rounded-bl-2xl",
+              "bottom-0 right-0 border-b-8 border-r-8 rounded-br-2xl"].map((c) => (
+              <span key={c} className={`absolute h-10 w-10 border-white/90 ${c}`} />
+            ))}
+          </div>
         </div>
+
+        {state !== "scanning" && (
+          // role=status: the move from "starting" to "denied" is a state change
+          // the worker has to act on, and it was silent to assistive tech.
+          <div
+            role="status"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3
+                       overflow-y-auto bg-black/75 p-4 text-center text-white"
+          >
+            {state === "starting" && (
+              <>
+                <span className="text-4xl" aria-hidden>📷</span>
+                <p className="text-base font-bold">{lt("cameraStarting")}</p>
+              </>
+            )}
+            {state === "denied" && (
+              <>
+                <span className="text-4xl" aria-hidden>🚫</span>
+                <p className="text-base font-bold">{t("cameraPermission")}</p>
+              </>
+            )}
+            {state === "unavailable" && (
+              <>
+                <span className="text-4xl" aria-hidden>⚠️</span>
+                <p className="text-base font-bold">{t("cameraUnavailable")}</p>
+              </>
+            )}
+            {/* The way out, named in the worker's own language. */}
+            {broken && <p className="text-sm opacity-80">{lt("useManualInstead")}</p>}
+          </div>
+        )}
       </div>
-
-      {state !== "scanning" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/75 p-6 text-center text-white">
-          {state === "starting" && (
-            <>
-              <span className="text-5xl" aria-hidden>📷</span>
-              <p className="text-lg font-bold">カメラを起動しています…</p>
-            </>
-          )}
-          {state === "denied" && (
-            <>
-              <span className="text-5xl" aria-hidden>🚫</span>
-              <p className="text-lg font-bold">カメラの使用を許可してください</p>
-              <p className="text-sm opacity-80">
-                Please allow camera access in your browser settings
-              </p>
-            </>
-          )}
-          {state === "unavailable" && (
-            <>
-              <span className="text-5xl" aria-hidden>⚠️</span>
-              <p className="text-lg font-bold">カメラが使えません</p>
-              <p className="text-sm opacity-80">下の「手で選ぶ」からハウスを選んでください</p>
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }

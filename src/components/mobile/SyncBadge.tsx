@@ -29,7 +29,15 @@ export function SyncBadge() {
       disabled={!tappable}
       // Full opacity when disabled: this is a status read-out first and a button
       // second, and a faded "未送信 14" is the one thing that must never fade.
-      className={`chip ${tone} min-h-11 max-w-[13rem] px-4 transition duration-150 ease-out disabled:opacity-100 ${
+      //
+      // The visible chip stays 44px so it sits inside the 56px header row, but
+      // the TARGET is 64px: the ::after box extends past the chip top and bottom
+      // without moving anything. This is the control a worker jabs at with
+      // gloves at the end of a shift when they see 未送信 14 and want it flushed
+      // before handing the phone back, and 44px is under this product's own
+      // minimum. z-0/relative keeps the expanded box from covering the name.
+      className={`chip ${tone} relative z-0 min-h-11 max-w-[13rem] px-4 transition duration-150 ease-out disabled:opacity-100
+                  after:absolute after:inset-x-0 after:top-1/2 after:h-16 after:-translate-y-1/2 after:content-[''] ${
         tappable ? "active:scale-[0.97]" : ""
       }`}
       aria-live="polite"
